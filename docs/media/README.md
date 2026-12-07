@@ -6,7 +6,7 @@ These public assets are for **Agent Black Box (ABB) Closed Beta V1** and are bas
 | --- | --- |
 | `abb-overview-synthetic.jpg` | Cropped dashboard overview with an explicit synthetic-data label |
 | `abb-causal-graph-crop.jpg` | Zoomed crop of the causal graph **from the same overview screenshot** |
-| `abb-incident-detail-crop.jpg` | Zoomed crop of the incident-detail panel **from the same overview screenshot** |
+| `abb-incident-detail-crop.jpg` | Zoomed crop of the incident-detail panel **from the same overview screenshot** |\n| `abb-authority-mismatch-crop.jpg` | Zoomed crop of authority-mismatch indicators **from the same overview screenshot** |
 | `abb-v1-screenshot-tour.mp4` | 28-second silent screenshot slideshow; **not** a live app screen recording |
 
 Every image is based on the same synthetic example. These media do not imply multiple independently tested incidents, financial loss prevention, live customer protection, or independently certified production effectiveness.
