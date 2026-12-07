@@ -6,6 +6,24 @@ Agent Black Box is an AI-agent security forensics platform focused on understand
 
 **Current status:** Hosted, invite-only **Closed Beta V1** using **synthetic demonstration data**. The beta is **observation-only**. It does **not** intercept or block actions, stop financial transactions, or provide automated containment.
 
+## Product walkthrough (synthetic demonstration)
+
+The media below comes from **one previously shared, real ABB V1 dashboard screenshot** showing synthetic demonstration data. The graph and incident images are **detail crops of that same screen**, not separate recordings or new product features.
+
+![ABB Closed Beta V1 synthetic investigation overview](docs/media/abb-overview-synthetic.jpg)
+
+| Causal graph detail | Incident investigation detail |
+| --- | --- |
+| ![Causal graph detail crop from the same synthetic ABB overview](docs/media/abb-causal-graph-crop.jpg) | ![Incident detail crop from the same synthetic ABB overview](docs/media/abb-incident-detail-crop.jpg) |
+
+### Short video preview
+
+**[Watch the 28-second ABB V1 screenshot tour](docs/media/abb-v1-screenshot-tour.mp4)**
+
+This **silent, screenshot-based tour is not a live application recording**. It is intended as a quick visual orientation. For an interactive technical walkthrough, [request access to the invite-only synthetic demo](https://abbxai.com) or contact **contact@abbxai.com**.
+
+**Current limitations:** The media does not demonstrate threat prevention, live customer incident handling, action blocking, containment, or a production customer deployment. V2 runtime guardrails are planned, not shipped.
+
 ## Why we are building it
 
 As AI agents gain access to tools, APIs, and data, security teams need a clearer way to investigate unexpected tool calls and permission-related activity. ABB explores how to connect tool events, identities, resources, detections, and incidents into a causal investigation view.
