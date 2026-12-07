@@ -14,7 +14,7 @@ The media below comes from **one previously shared, real ABB V1 dashboard screen
 
 | Causal graph detail | Incident investigation detail |
 | --- | --- |
-| ![Causal graph detail crop from the same synthetic ABB overview](docs/media/abb-causal-graph-crop.jpg) | ![Incident detail crop from the same synthetic ABB overview](docs/media/abb-incident-detail-crop.jpg) |
+| ![Causal graph detail crop from the same synthetic ABB overview](docs/media/abb-causal-graph-crop.jpg) | ![Incident detail crop from the same synthetic ABB overview](docs/media/abb-incident-detail-crop.jpg) |\n\n**Authority mismatch indicator (same synthetic screen):**\n\n![Authority mismatch detail crop from the same ABB synthetic overview](docs/media/abb-authority-mismatch-crop.jpg)
 
 ### Short video preview
 
