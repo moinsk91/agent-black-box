@@ -4,7 +4,7 @@ Agent Black Box Closed Beta V1 is an **invite-only, observation-only** hosted de
 
 ## Media preview
 
-Before a supervised walkthrough, evaluators can view the [labeled synthetic dashboard screenshot](media/abb-overview-synthetic.jpg), the [causal graph crop](media/abb-causal-graph-crop.jpg), the [incident detail crop](media/abb-incident-detail-crop.jpg), or [the 28-second silent screenshot tour](media/abb-v1-screenshot-tour.mp4). **The clip is not a live recording**; these visuals come from the same synthetic demo screenshot. See [media provenance](media/README.md).
+Before a supervised walkthrough, evaluators can view the [labeled synthetic dashboard screenshot](media/abb-overview-synthetic.jpg), the [causal graph crop](media/abb-causal-graph-crop.jpg), the [incident detail crop](media/abb-incident-detail-crop.jpg), the [authority-mismatch crop](media/abb-authority-mismatch-crop.jpg), or [the 28-second silent screenshot tour](media/abb-v1-screenshot-tour.mp4). **The clip is not a live recording**; these visuals come from the same synthetic demo screenshot. See [media provenance](media/README.md).
 
 ## Suggested 15-minute walkthrough
 
