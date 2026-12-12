@@ -1,0 +1,372 @@
+# ==============================================================================
+# Agent Black Box — Standalone Disposable Docker Validation Environment
+# Status: EPHEMERAL TESTING ONLY. Completely isolated from production / default compose.
+#
+# Isolation Guarantees:
+# 1. Zero explicit `container_name:` directives (Docker projects isolate container names).
+# 2. Zero shared named volumes (all volume names use `disposable_val_*` prefix).
+# 3. Dedicated custom bridge network `disposable_val_net` (zero host/external network).
+# 4. Loopback-only published ports shifted by +10000 (127.0.0.1:15432, 18400, etc.).
+# 5. Synthetic disposable credentials (`disposable_dev_*`).
+# 6. Read-only configuration bind mounts strictly scoped to relative workspace SQL/configs.
+# 7. Zero Docker socket mounts (`/var/run/docker.sock` is NOT mounted anywhere).
+# 8. Zero privileged mode containers (`privileged: true` is NOT used anywhere).
+# ==============================================================================
+
+name: agentbb-disposable-val
+
+networks:
+  disposable_val_net:
+    driver: bridge
+    internal: false
+
+volumes:
+  disposable_val_postgres_data:
+  disposable_val_neo4j_data:
+  disposable_val_collector_data:
+  disposable_val_detection_data:
+  disposable_val_incident_data:
+  disposable_val_prometheus_data:
+  disposable_val_alertmanager_data:
+  disposable_val_grafana_data:
+
+services:
+  postgres:
+    image: agent-black-box-postgres:p8-osfix-20260916
+    networks:
+      - disposable_val_net
+    environment:
+      POSTGRES_DB: disposable_black_box
+      POSTGRES_USER: disposable_user
+      POSTGRES_PASSWORD: disposable_dev_password_only
+    ports:
+      - "127.0.0.1:15432:5432"
+    volumes:
+      - disposable_val_postgres_data:/var/lib/postgresql/data
+      - ../infrastructure/postgres/001_security_events.sql:/docker-entrypoint-initdb.d/001_security_events.sql:ro
+      - ../infrastructure/postgres/002_accounting_backend.sql:/docker-entrypoint-initdb.d/002_accounting_backend.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U disposable_user -d disposable_black_box"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  neo4j:
+    image: neo4j@sha256:32505fc116fe3af2b13b313fa8bf69f2cc303c35a67afeabc2380b50e64af66d
+    networks:
+      - disposable_val_net
+    environment:
+      NEO4J_AUTH: neo4j/disposable_dev_password_only
+      NEO4J_server_memory_heap_initial__size: 256m
+      NEO4J_server_memory_heap_max__size: 512m
+      NEO4J_server_memory_pagecache_size: 256m
+    ports:
+      - "127.0.0.1:17474:7474"
+      - "127.0.0.1:17687:7687"
+    volumes:
+      - disposable_val_neo4j_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:7474 >/dev/null 2>&1 || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  api:
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile
+    image: agentbb-disposable-api:val
+    networks:
+      - disposable_val_net
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: disposable_black_box
+      POSTGRES_USER: disposable_user
+      POSTGRES_PASSWORD: disposable_dev_password_only
+      NEO4J_URI: bolt://neo4j:7687
+      NEO4J_USER: neo4j
+      NEO4J_PASSWORD: disposable_dev_password_only
+      ABB_INTERNAL_SERVICE_TOKEN_DASHBOARD: service_dev_dashboard
+      ABB_INTERNAL_SERVICE_TOKEN_NORMALIZER: service_dev_normalizer
+      APP_ENV: development
+    ports:
+      - "127.0.0.1:18000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      neo4j:
+        condition: service_healthy
+
+  graph-builder:
+    build:
+      context: ..
+      dockerfile: services/graph-builder/Dockerfile
+    image: agentbb-disposable-graph-builder:val
+    networks:
+      - disposable_val_net
+    environment:
+      NEO4J_URI: bolt://neo4j:7687
+      NEO4J_USER: neo4j
+      NEO4J_PASSWORD: disposable_dev_password_only
+      ABB_INTERNAL_SERVICE_TOKEN_NORMALIZER: service_dev_normalizer
+      ABB_INTERNAL_SERVICE_TOKEN_DASHBOARD: service_dev_dashboard
+      ABB_INTERNAL_SERVICE_TOKEN_SWARM_ENGINE: service_dev_swarm_engine
+      APP_ENV: development
+    ports:
+      - "127.0.0.1:18600:8600"
+    depends_on:
+      neo4j:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8600/health/live')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  detection-engine:
+    build:
+      context: ..
+      dockerfile: services/detection-engine/Dockerfile
+    image: agentbb-disposable-detection-engine:val
+    networks:
+      - disposable_val_net
+    environment:
+      ABB_DETECTION_ENGINE_DB_PATH: /data/detection.db
+      ABB_CONTAINMENT_DEFAULT_MODE: observe
+      ABB_INTERNAL_SERVICE_TOKEN_NORMALIZER: service_dev_normalizer
+      ABB_INTERNAL_SERVICE_TOKEN_DASHBOARD: service_dev_dashboard
+      ABB_INTERNAL_SERVICE_TOKEN_INCIDENT_ENGINE: service_dev_incident_engine
+      ABB_INTERNAL_SERVICE_TOKEN_ACCOUNTING_MCP: service_dev_accounting_mcp
+      APP_ENV: development
+    ports:
+      - "127.0.0.1:18700:8700"
+    volumes:
+      - disposable_val_detection_data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8700/health/live')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  incident-engine:
+    build:
+      context: ..
+      dockerfile: services/incident-engine/Dockerfile
+    image: agentbb-disposable-incident-engine:val
+    networks:
+      - disposable_val_net
+    environment:
+      ABB_INCIDENT_ENGINE_DB_PATH: /data/incidents.db
+      ABB_DETECTION_ENGINE_URL: http://detection-engine:8700
+      ABB_INTERNAL_SERVICE_TOKEN_NORMALIZER: service_dev_normalizer
+      ABB_INTERNAL_SERVICE_TOKEN_DASHBOARD: service_dev_dashboard
+      ABB_INTERNAL_SERVICE_TOKEN_INCIDENT_ENGINE: service_dev_incident_engine
+      APP_ENV: development
+    ports:
+      - "127.0.0.1:18800:8800"
+    volumes:
+      - disposable_val_incident_data:/data
+    depends_on:
+      detection-engine:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8800/health/live')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  normalizer:
+    build:
+      context: ..
+      dockerfile: services/normalizer/Dockerfile
+    image: agentbb-disposable-normalizer:val
+    networks:
+      - disposable_val_net
+    environment:
+      ABB_API_URL: http://api:8000
+      ABB_GRAPH_BUILDER_URL: http://graph-builder:8600
+      ABB_DETECTION_ENGINE_URL: http://detection-engine:8700
+      ABB_INCIDENT_ENGINE_URL: http://incident-engine:8800
+      ABB_NORMALIZER_SHARED_TOKEN: service_dev_collector
+      ABB_INTERNAL_SERVICE_TOKEN_COLLECTOR: service_dev_collector
+      ABB_INTERNAL_SERVICE_TOKEN_NORMALIZER: service_dev_normalizer
+      ABB_NORMALIZER_ENABLE_OTEL_PREVIEW: "true"
+      ABB_NORMALIZER_ENABLE_OTEL_INGEST: "true"
+      APP_ENV: development
+    ports:
+      - "127.0.0.1:18500:8500"
+    depends_on:
+      api:
+        condition: service_started
+      graph-builder:
+        condition: service_healthy
+      detection-engine:
+        condition: service_healthy
+      incident-engine:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8500/health/live')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  collector:
+    build:
+      context: ..
+      dockerfile: services/collector/Dockerfile
+    image: agentbb-disposable-collector:val
+    networks:
+      - disposable_val_net
+    environment:
+      ABB_NORMALIZER_URL: http://normalizer:8500
+      ABB_COLLECTOR_SHARED_TOKEN: service_dev_collector
+      COLLECTOR_SHARED_TOKEN: service_dev_collector
+      ABB_INTERNAL_SERVICE_TOKEN_COLLECTOR: service_dev_collector
+      ABB_COLLECTOR_SPOOL_PATH: /data/spool.db
+      ABB_COLLECTOR_ENABLE_OTEL_INGEST: "true"
+      APP_ENV: development
+    ports:
+      - "127.0.0.1:18400:8400"
+    volumes:
+      - disposable_val_collector_data:/data
+    depends_on:
+      normalizer:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8400/health/live')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  accounting-backend:
+    build:
+      context: ..
+      dockerfile: services/accounting-backend/Dockerfile
+    image: agentbb-disposable-accounting-backend:val
+    networks:
+      - disposable_val_net
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: disposable_black_box
+      POSTGRES_USER: disposable_user
+      POSTGRES_PASSWORD: disposable_dev_password_only
+      ABB_INTERNAL_SERVICE_TOKEN_ACCOUNTING_MCP: service_dev_accounting_mcp
+      APP_ENV: development
+    ports:
+      - "127.0.0.1:18100:8100"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8100/health/live')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  accounting-mcp:
+    build:
+      context: ..
+      dockerfile: services/accounting-mcp/Dockerfile
+    image: agentbb-disposable-accounting-mcp:val
+    networks:
+      - disposable_val_net
+    environment:
+      ACCOUNTING_BACKEND_URL: http://accounting-backend:8100
+      ABB_COLLECTOR_URL: http://collector:8400
+      ABB_DETECTION_ENGINE_URL: http://detection-engine:8700
+      ABB_COLLECTOR_SHARED_TOKEN: service_dev_collector
+      ABB_COLLECTOR_TOKEN: service_dev_collector
+      ABB_INTERNAL_SERVICE_TOKEN_ACCOUNTING_MCP: service_dev_accounting_mcp
+      ABB_INTERNAL_SERVICE_TOKEN_DEMO_FINANCE: service_dev_demo_finance
+      APP_ENV: development
+    ports:
+      - "127.0.0.1:18200:8200"
+    depends_on:
+      accounting-backend:
+        condition: service_healthy
+      collector:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8200/health/live')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  demo-finance:
+    build:
+      context: ..
+      dockerfile: apps/demo-finance/Dockerfile
+    image: agentbb-disposable-demo-finance:val
+    networks:
+      - disposable_val_net
+    environment:
+      ABB_COLLECTOR_URL: http://collector:8400
+      ACCOUNTING_MCP_URL: http://accounting-mcp:8200
+      ABB_COLLECTOR_SHARED_TOKEN: service_dev_collector
+      ABB_COLLECTOR_TOKEN: service_dev_collector
+      ABB_INTERNAL_SERVICE_TOKEN_DEMO_FINANCE: service_dev_demo_finance
+      APP_ENV: development
+    ports:
+      - "127.0.0.1:18300:8300"
+    depends_on:
+      collector:
+        condition: service_healthy
+      accounting-mcp:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8300/health/live')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  swarm-engine:
+    build:
+      context: ..
+      dockerfile: services/swarm-engine/Dockerfile
+    image: agentbb-disposable-swarm-engine:val
+    networks:
+      - disposable_val_net
+    environment:
+      ABB_GRAPH_BUILDER_URL: http://graph-builder:8600
+      ABB_INTERNAL_SERVICE_TOKEN_SWARM_ENGINE: service_dev_swarm_engine
+      ABB_INTERNAL_SERVICE_TOKEN_DASHBOARD: service_dev_dashboard
+      APP_ENV: development
+    ports:
+      - "127.0.0.1:18900:8900"
+    depends_on:
+      graph-builder:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8900/health/live')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  dashboard:
+    build:
+      context: ../apps/dashboard
+      dockerfile: Dockerfile
+    image: agentbb-disposable-dashboard:val
+    networks:
+      - disposable_val_net
+    environment:
+      ABB_INCIDENT_ENGINE_URL: http://incident-engine:8800
+      ABB_API_URL: http://api:8000
+      ABB_GRAPH_BUILDER_URL: http://graph-builder:8600
+      ABB_DETECTION_ENGINE_URL: http://detection-engine:8700
+      ABB_SWARM_ENGINE_URL: http://swarm-engine:8900
+      ABB_INTERNAL_SERVICE_TOKEN_DASHBOARD: service_dev_dashboard
+      DASHBOARD_ALLOW_DEMO_FALLBACK: "true"
+      NODE_ENV: production
+      PORT: 3000
+    ports:
+      - "127.0.0.1:13000:3000"
+    depends_on:
+      api:
+        condition: service_started
+      incident-engine:
+        condition: service_healthy
+      swarm-engine:
+        condition: service_healthy

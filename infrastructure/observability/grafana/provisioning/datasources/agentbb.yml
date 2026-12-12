@@ -1,0 +1,10 @@
+apiVersion: 1
+
+datasources:
+  - name: AgentBB Prometheus
+    uid: agentbb-prometheus
+    type: prometheus
+    access: proxy
+    url: ${ABB_GRAFANA_PROMETHEUS_URL}
+    isDefault: true
+    editable: false

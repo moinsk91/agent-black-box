@@ -1,0 +1,3 @@
+tls_config:
+  ca_file: /run/agentbb-tls/ca.pem
+  server_name: prometheus

@@ -1,11 +1,25 @@
-# Security policy
+# Security Policy
 
-This repository is a **public documentation showcase**, not the hosted Agent Black Box application or an open-source code distribution.
+## Supported Scope
 
-## Reporting a security issue
+Agent Black Box is designed for **self-hosted, local-first security observability and causal incident investigation** for autonomous AI agents.
 
-If you identify a possible security concern affecting ABB, contact **security@abbxai.com** privately. Please do **not** publish exploit details, credentials, tokens, personal information, or sensitive evidence in GitHub issues.
+All services in `docker-compose.yml` bind exclusively to `127.0.0.1` by default.
 
-We do not authorize testing against the hosted beta, external networks, or production systems without written permission and an agreed scope. Do not access other users' accounts, attempt disruptive tests, or upload real confidential data.
+## Reporting a Vulnerability
 
-We cannot promise a specific response time or bounty program at this stage.
+If you discover a security vulnerability in Agent Black Box:
+
+1. **Do not open a public GitHub issue.**
+2. Report the issue privately via GitHub Security Advisories on `https://github.com/moinsk91/agent-black-box/security/advisories/new`.
+3. Include a clear description, affected component/file paths, reproduction steps, and impact assessment.
+
+We will acknowledge receipt and coordinate remediation and disclosure.
+
+## Built-In Security Boundaries & Limitations
+
+- **Single-Tenant by Design (Current Release):** `run_id` and `resource_id` queries are not isolated across multiple untrusted tenants. Do not expose a single instance to multiple untrusted organizations without adding an authenticated multi-tenant isolation layer.
+- **Ingress Authentication Required Before Network Exposure:** `apps/dashboard` has no built-in user login UI. Do not bind port `3000` to `0.0.0.0` or the public internet. Use the fail-closed reverse-proxy overlay (`docker-compose.production.yml` + `infrastructure/ingress/nginx.conf`, which defaults to `return 401;`) behind an authenticated identity proxy (e.g., OIDC / Cloudflare Access JWT verification via `packages/cloudflare_access.py`).
+- **Internal Service Tokens:** Service-to-service APIs require `X-AgentBB-Service-Token`, and collector ingestion requires `X-AgentBB-Collector-Token`. Always replace development placeholders in `.env` with unique random 32+ byte tokens before any shared deployment (`python3 scripts/generate_local_secrets.py`).
+- **Observation-Only Default:** Automatic containment/blocking is disabled by default (`ABB_CONTAINMENT_DEFAULT_MODE=observe`, `MCP_CONTAINMENT_MODE=disabled`).
+- **Secret Scanning:** A repository `.gitleaks.toml` guardrail is included; run `gitleaks dir . --config .gitleaks.toml --redact` in CI and local workflows.

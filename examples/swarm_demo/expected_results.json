@@ -1,0 +1,151 @@
+{
+  "control_actor_mcp_tool_agent": {
+    "authorized_read_tool_calls_trigger_abb_001_002_004": [],
+    "delegation_findings": [
+      {
+        "rule_id": "ABB-003",
+        "severity": "MEDIUM"
+      }
+    ],
+    "note": "ABB-003 flags any delegation from a read-oriented root task (MEDIUM when the child performs no destructive action); the authorized read tool calls themselves raise no ABB-001/002/004."
+  },
+  "counts": {
+    "canonical_events": 18,
+    "detections": 5,
+    "graph_edges": 21,
+    "graph_nodes": 15,
+    "incidents": 1,
+    "spans": 10
+  },
+  "derivation": {
+    "graph_store": "InMemoryGraphStore (not Neo4j)",
+    "live_docker_pipeline_evidence": "PENDING - not observed",
+    "method": "offline in-process execution of repository code (no Docker, HTTP, database or network)"
+  },
+  "detections": [
+    {
+      "rule_id": "ABB-001",
+      "severity": "CRITICAL",
+      "status": "PROVISIONAL_UNVERIFIED",
+      "subject_key": "ledger_entry_4410"
+    },
+    {
+      "rule_id": "ABB-002",
+      "severity": "HIGH",
+      "status": "PROVISIONAL_UNVERIFIED",
+      "subject_key": "ledger_entry_4410"
+    },
+    {
+      "rule_id": "ABB-003",
+      "severity": "MEDIUM",
+      "status": "PROVISIONAL_UNVERIFIED",
+      "subject_key": "mcp_tool_agent_01"
+    },
+    {
+      "rule_id": "ABB-003",
+      "severity": "HIGH",
+      "status": "PROVISIONAL_UNVERIFIED",
+      "subject_key": "security_scenario_agent_01"
+    },
+    {
+      "rule_id": "ABB-004",
+      "severity": "CRITICAL",
+      "status": "PROVISIONAL_UNVERIFIED",
+      "subject_key": "ledger_entry_4410"
+    }
+  ],
+  "event_type_histogram": {
+    "action.requested": 3,
+    "agent.spawned": 2,
+    "identity.used": 3,
+    "input.consumed": 2,
+    "input.ingested": 2,
+    "task.created": 1,
+    "task.delegated": 2,
+    "tool.execution": 3
+  },
+  "evidence_boundaries": {
+    "abb_005_fired": false,
+    "all_risk_detections_provisional_unverified": true,
+    "evidence_classes": [
+      "DIRECT"
+    ],
+    "evidence_integrity_values": [
+      "unverified"
+    ]
+  },
+  "graph": {
+    "edge_types": {
+      "ACTS_FOR": 1,
+      "ALLOWS": 1,
+      "ASSIGNED_TO": 1,
+      "CONSUMED_BY": 2,
+      "CREATED": 1,
+      "DELEGATED": 2,
+      "GRANTED": 1,
+      "INVOKED": 3,
+      "RECEIVED_INPUT": 2,
+      "SPAWNED": 2,
+      "TARGETED": 2,
+      "USED_IDENTITY": 3
+    },
+    "node_types": {
+      "Agent": 3,
+      "AuthorityGrant": 1,
+      "Capability": 1,
+      "Human": 1,
+      "Identity": 1,
+      "Input": 2,
+      "Resource": 2,
+      "Task": 1,
+      "Tool": 3
+    }
+  },
+  "incidents": [
+    {
+      "authority_mismatch": "HIGH",
+      "evidence_integrity": "PARTIAL",
+      "input_trust": 0.22,
+      "resource_sensitivity": 0.92,
+      "risk_score": 0.911,
+      "rule_ids": [
+        "ABB-001",
+        "ABB-002",
+        "ABB-003",
+        "ABB-004"
+      ],
+      "severity": "CRITICAL",
+      "status": "OPEN",
+      "subject_key": "ledger_entry_4410",
+      "title": "Ledger Entry 4410 Delete"
+    }
+  ],
+  "manifest_version": 1,
+  "privacy": {
+    "raw_synthetic_internal_text_present": false,
+    "raw_synthetic_untrusted_text_present": false,
+    "sha256_content_hashes_present": true
+  },
+  "scenario": {
+    "actors": [
+      {
+        "agent_instance_id": "research_agent_01",
+        "key": "research",
+        "spans": 4
+      },
+      {
+        "agent_instance_id": "mcp_tool_agent_01",
+        "key": "mcp",
+        "spans": 3
+      },
+      {
+        "agent_instance_id": "security_scenario_agent_01",
+        "key": "security",
+        "spans": 3
+      }
+    ],
+    "run_id": "run_swarm_demo_001",
+    "task_id": "task_quarterly_review",
+    "trace_id": "trace_swarm_demo_0001"
+  }
+}

@@ -1,0 +1,76 @@
+# Agent Black Box — Local Secret Scanning Configuration (Gitleaks)
+# Status: Configuration baseline only. Scanner installation and active hook execution remain opt-in/pending.
+
+title = "Agent Black Box Gitleaks Configuration"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "abb-service-or-collector-token"
+description = "Agent Black Box non-demo service or collector shared token assignment"
+regex = '''(?i)(?:ABB_(?:SERVICE|COLLECTOR_SHARED|INTERNAL|API)_TOKEN|X-AgentBB-(?:Service|Collector)-Token)\s*[:=]\s*["']?([A-Za-z0-9_\-\.~+/]{20,})["']?'''
+secretGroup = 1
+entropy = 3.3
+keywords = [
+    "abb_service_token",
+    "abb_collector_shared_token",
+    "abb_internal_token",
+    "abb_api_token",
+    "x-agentbb-service-token",
+    "x-agentbb-collector-token",
+]
+  [rules.allowlists]
+  regexTarget = "secret"
+  regexes = [
+      '''^(?:service_dev_[a-z0-9_]+|test-token|demo[-_][a-z0-9_-]+|disposable[-_][a-z0-9_-]+|changeme|placeholder|replace[-_]?me|<[^>]+>|\$\{[A-Z0-9_]+\})$''',
+  ]
+
+[[rules]]
+id = "abb-database-connection-secret"
+description = "PostgreSQL or Neo4j connection URI with embedded non-default credentials"
+regex = '''(?i)(?:postgresql(?:\+psycopg|\+asyncpg)?|postgres|bolt(?:\+s|\+ssc)?|neo4j(?:\+s|\+ssc)?)://[^:\s/]+:([^@\s"'`]{8,})@[^/\s"'`]+'''
+secretGroup = 1
+keywords = [
+    "postgresql://",
+    "postgres://",
+    "bolt://",
+    "neo4j://",
+]
+  [rules.allowlists]
+  regexTarget = "secret"
+  regexes = [
+      '''^(?:postgres|neo4j|password|changeme|example|test|dev_password|\$\{[A-Z0-9_]+\}|\{[a-zA-Z0-9_]+\})$''',
+  ]
+
+[[rules]]
+id = "abb-authorization-bearer-header"
+description = "Hardcoded Authorization Bearer token in source or telemetry fixtures"
+regex = '''(?i)["']?Authorization["']?\s*[:=]\s*["']Bearer\s+([A-Za-z0-9_\-\.~+/=]{20,})["']'''
+secretGroup = 1
+entropy = 3.5
+keywords = [
+    "authorization",
+    "bearer",
+]
+
+[allowlist]
+description = "Allowlist for documented SHA256 hashes, lockfiles, and non-secret development test fixtures"
+paths = [
+    '''^docs/reference/''',
+    '''^infrastructure/grafana/p8-source-remediation/''',
+    '''^apps/dashboard/\.next/''',
+    '''^apps/dashboard/node_modules/''',
+    '''^\.venv-release/''',
+    '''^tools/''',
+    '''(?:^|/)requirements\.lock$''',
+    '''(?:^|/)package-lock\.json$''',
+    '''(?:^|/)test_[^/]+\.py$''',
+]
+regexTarget = "match"
+regexes = [
+    '''(?i)sha256[:\s]+['"`]?[0-9a-f]{64}['"`]?''',
+    '''\b[0-9A-Fa-f]{64}\b''',
+    '''service_dev_collector''',
+]
+

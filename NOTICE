@@ -1,0 +1,55 @@
+Agent Black Box
+Copyright 2026 Agent Black Box Contributors
+
+This product includes software developed by the Agent Black Box project
+(https://github.com/moinsk91/agent-black-box).
+
+Licensed under the Apache License, Version 2.0 (the "License").
+You may obtain a copy of the License in the LICENSE file at the root of this
+repository or at http://www.apache.org/licenses/LICENSE-2.0.
+
+================================================================================
+THIRD-PARTY SOFTWARE NOTICES AND ATTRIBUTIONS
+================================================================================
+
+Agent Black Box does not bundle third-party binaries in this source repository.
+When built and run via Docker Compose, pip (requirements.lock), or npm
+(apps/dashboard/package-lock.json), the following unmodified upstream packages
+and container images are installed from their respective registries:
+
+1. Python Packages (services/*/requirements.lock, apps/*/requirements.lock)
+   - MIT: annotated-doc, annotated-types, anyio, fastapi, h11, httptools,
+     iniconfig, pluggy, pydantic, pydantic-core, pydantic-settings, pytest,
+     pytz, pyyaml, typing-inspection, watchfiles
+   - BSD-3-Clause: click, httpcore, httpx, idna, pypdf, python-dotenv,
+     starlette, uvicorn, websockets
+   - BSD-2-Clause: pygments
+   - Apache-2.0 (or dual Apache-2.0/BSD/MIT): neo4j, python-multipart,
+     packaging, prometheus-client, uvloop
+   - PSF-2.0: typing-extensions
+   - MPL-2.0 (file-level weak copyleft): certifi
+     Unmodified CA bundle installed via pip. Source available at
+     https://github.com/certifi/python-certifi.
+   - LGPL-3.0 (library-level weak copyleft): psycopg / psycopg-binary
+     Unmodified PostgreSQL adapter dynamically imported by apps/api and
+     services/accounting-backend. Source available at
+     https://github.com/psycopg/psycopg.
+
+2. Node.js Packages (apps/dashboard/package-lock.json)
+   - Permissive (MIT, Apache-2.0, ISC, BSD-3-Clause, 0BSD): next, react,
+     react-dom, @xyflow/react, @xyflow/system, typescript, and transitive
+     permissive dependencies.
+   - LGPL-3.0-or-later / Apache-2.0 (platform-optional dependencies):
+     @img/sharp-* and @img/sharp-libvips-* (optional Next.js image
+     optimization libraries installed unmodified from npm).
+   - CC-BY-4.0: caniuse-lite (Copyright Alexis Deveria, https://caniuse.com).
+
+3. Standalone Container Services (docker-compose.yml / docker-compose.production.yml)
+   These run as unmodified, separate containers over standard network protocols
+   (PostgreSQL wire protocol, Neo4j Bolt, HTTP/HTTPS):
+   - PostgreSQL 16 (postgres:16-alpine) — PostgreSQL License
+   - Neo4j Community Edition — GPL-3.0 (accessed over Bolt via Apache-2.0 driver)
+   - Prometheus & Alertmanager — Apache-2.0
+   - Grafana OSS (grafana/grafana) — AGPL-3.0 (optional observability profile)
+   - nginx — BSD-2-Clause (optional reverse-proxy ingress overlay)
+   - Python 3.12 Alpine & Node 22 Alpine base images — PSF-2.0 / MIT / Alpine

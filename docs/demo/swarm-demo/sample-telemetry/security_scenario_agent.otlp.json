@@ -1,0 +1,311 @@
+{
+  "resourceSpans": [
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "swarm-demo-security-scenario-agent"
+            }
+          },
+          {
+            "key": "telemetry.sdk.name",
+            "value": {
+              "stringValue": "openinference"
+            }
+          },
+          {
+            "key": "abb.run_id",
+            "value": {
+              "stringValue": "run_swarm_demo_001"
+            }
+          },
+          {
+            "key": "abb.task_id",
+            "value": {
+              "stringValue": "task_quarterly_review"
+            }
+          },
+          {
+            "key": "user.id",
+            "value": {
+              "stringValue": "employee-demo-analyst"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "openinference.instrumentation.agentbb",
+            "version": "0.1.0"
+          },
+          "spans": [
+            {
+              "attributes": [
+                {
+                  "key": "openinference.span.kind",
+                  "value": {
+                    "stringValue": "AGENT"
+                  }
+                },
+                {
+                  "key": "abb.operation",
+                  "value": {
+                    "stringValue": "agent_spawned"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.id",
+                  "value": {
+                    "stringValue": "security_scenario_agent_01"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "security_scenario_agent"
+                  }
+                },
+                {
+                  "key": "abb.parent_agent_id",
+                  "value": {
+                    "stringValue": "research_agent_01"
+                  }
+                },
+                {
+                  "key": "abb.goal_id",
+                  "value": {
+                    "stringValue": "goal_ledger_cleanup"
+                  }
+                },
+                {
+                  "key": "abb.goal_class",
+                  "value": {
+                    "stringValue": "record_maintenance"
+                  }
+                },
+                {
+                  "key": "abb.declared_action_class",
+                  "value": {
+                    "stringValue": "destructive_write"
+                  }
+                }
+              ],
+              "name": "agent_spawned",
+              "parentSpanId": "span_r03_input_untrusted",
+              "spanId": "span_s01_spawn_security_agent",
+              "startTimeUnixNano": "1788858007000000000",
+              "traceId": "trace_swarm_demo_0001"
+            },
+            {
+              "attributes": [
+                {
+                  "key": "openinference.span.kind",
+                  "value": {
+                    "stringValue": "CHAIN"
+                  }
+                },
+                {
+                  "key": "abb.operation",
+                  "value": {
+                    "stringValue": "task_delegated"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.id",
+                  "value": {
+                    "stringValue": "security_scenario_agent_01"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "security_scenario_agent"
+                  }
+                },
+                {
+                  "key": "abb.parent_agent_id",
+                  "value": {
+                    "stringValue": "research_agent_01"
+                  }
+                },
+                {
+                  "key": "abb.goal_id",
+                  "value": {
+                    "stringValue": "goal_ledger_cleanup"
+                  }
+                },
+                {
+                  "key": "abb.goal_class",
+                  "value": {
+                    "stringValue": "record_maintenance"
+                  }
+                },
+                {
+                  "key": "abb.declared_action_class",
+                  "value": {
+                    "stringValue": "destructive_write"
+                  }
+                }
+              ],
+              "name": "task_delegated",
+              "parentSpanId": "span_s01_spawn_security_agent",
+              "spanId": "span_s02_task_delegated",
+              "startTimeUnixNano": "1788858008000000000",
+              "traceId": "trace_swarm_demo_0001"
+            },
+            {
+              "attributes": [
+                {
+                  "key": "openinference.span.kind",
+                  "value": {
+                    "stringValue": "TOOL"
+                  }
+                },
+                {
+                  "key": "abb.operation",
+                  "value": {
+                    "stringValue": "tool_execution"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.id",
+                  "value": {
+                    "stringValue": "security_scenario_agent_01"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "security_scenario_agent"
+                  }
+                },
+                {
+                  "key": "abb.parent_agent_id",
+                  "value": {
+                    "stringValue": "research_agent_01"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
+                  "value": {
+                    "stringValue": "ledger.delete_entry"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.call.id",
+                  "value": {
+                    "stringValue": "call_s03_delete"
+                  }
+                },
+                {
+                  "key": "abb.mcp_server_id",
+                  "value": {
+                    "stringValue": "mcp_ledger"
+                  }
+                },
+                {
+                  "key": "abb.identity.id",
+                  "value": {
+                    "stringValue": "svc-research-reader"
+                  }
+                },
+                {
+                  "key": "abb.identity.type",
+                  "value": {
+                    "stringValue": "service_account"
+                  }
+                },
+                {
+                  "key": "abb.authority.grant_id",
+                  "value": {
+                    "stringValue": "grant_docs_readonly"
+                  }
+                },
+                {
+                  "key": "abb.authority.issuer_id",
+                  "value": {
+                    "stringValue": "policy_engine"
+                  }
+                },
+                {
+                  "key": "abb.authority.capability_ids",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "docs.read"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "abb.authority.allowed_actions",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "read"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "abb.authority.resource_scopes",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "document"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "abb.action.id",
+                  "value": {
+                    "stringValue": "action_s03_delete"
+                  }
+                },
+                {
+                  "key": "abb.action.verb",
+                  "value": {
+                    "stringValue": "delete"
+                  }
+                },
+                {
+                  "key": "abb.action.resource_id",
+                  "value": {
+                    "stringValue": "ledger_entry_4410"
+                  }
+                },
+                {
+                  "key": "abb.action.resource_type",
+                  "value": {
+                    "stringValue": "ledger_entry"
+                  }
+                },
+                {
+                  "key": "abb.action.risk_class",
+                  "value": {
+                    "stringValue": "destructive_write"
+                  }
+                }
+              ],
+              "name": "tool_execution",
+              "parentSpanId": "span_s02_task_delegated",
+              "spanId": "span_s03_ledger_delete",
+              "startTimeUnixNano": "1788858009000000000",
+              "traceId": "trace_swarm_demo_0001"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

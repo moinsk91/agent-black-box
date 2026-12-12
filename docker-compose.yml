@@ -1,0 +1,437 @@
+services:
+  postgres:
+    build:
+      context: .
+      dockerfile: infrastructure/postgres/Dockerfile.p8-osfix
+    image: agent-black-box-postgres:p8-osfix-20260916
+    container_name: agentbb-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-agent_black_box}
+      POSTGRES_USER: ${POSTGRES_USER:-agentbb}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agentbb_dev}
+    ports:
+      - "${HOST_BIND_ADDRESS:-127.0.0.1}:5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infrastructure/postgres/001_security_events.sql:/docker-entrypoint-initdb.d/001_security_events.sql:ro
+      - ./infrastructure/postgres/002_accounting_backend.sql:/docker-entrypoint-initdb.d/002_accounting_backend.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-agentbb} -d ${POSTGRES_DB:-agent_black_box}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  neo4j:
+    image: neo4j@sha256:32505fc116fe3af2b13b313fa8bf69f2cc303c35a67afeabc2380b50e64af66d
+    container_name: agentbb-neo4j
+    environment:
+      NEO4J_AUTH: ${NEO4J_USER:-neo4j}/${NEO4J_PASSWORD:-agentbb_dev}
+      NEO4J_server_memory_heap_initial__size: 256m
+      NEO4J_server_memory_heap_max__size: 512m
+      NEO4J_server_memory_pagecache_size: 256m
+    ports:
+      - "${HOST_BIND_ADDRESS:-127.0.0.1}:7474:7474"
+      - "${HOST_BIND_ADDRESS:-127.0.0.1}:7687:7687"
+    volumes:
+      - neo4j_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:7474 >/dev/null 2>&1 || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    container_name: agentbb-api
+    environment:
+      ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS: ${ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS:-service_dev_prometheus}
+      ABB_INTERNAL_SERVICE_TOKEN_DASHBOARD: ${ABB_INTERNAL_SERVICE_TOKEN_DASHBOARD:-service_dev_dashboard}
+      ABB_INTERNAL_SERVICE_TOKEN_NORMALIZER: ${ABB_INTERNAL_SERVICE_TOKEN_NORMALIZER:-service_dev_normalizer}
+      ABB_TENANT_ID: ${ABB_TENANT_ID:-tenant_dev}
+      APP_ENV: ${APP_ENV:-development}
+      POSTGRES_DB: ${POSTGRES_DB:-agent_black_box}
+      POSTGRES_USER: ${POSTGRES_USER:-agentbb}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agentbb_dev}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      NEO4J_URI: bolt://neo4j:7687
+      NEO4J_USER: ${NEO4J_USER:-neo4j}
+      NEO4J_PASSWORD: ${NEO4J_PASSWORD:-agentbb_dev}
+      API_HOST: 0.0.0.0
+      API_PORT: 8000
+    ports:
+      - "${HOST_BIND_ADDRESS:-127.0.0.1}:8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      neo4j:
+        condition: service_healthy
+
+  graph-builder:
+    build:
+      context: .
+      dockerfile: services/graph-builder/Dockerfile
+    container_name: agentbb-graph-builder
+    environment:
+      ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS: ${ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS:-service_dev_prometheus}
+      ABB_INTERNAL_SERVICE_TOKEN_DASHBOARD: ${ABB_INTERNAL_SERVICE_TOKEN_DASHBOARD:-service_dev_dashboard}
+      ABB_INTERNAL_SERVICE_TOKEN_DAY14_DEMO: ${ABB_INTERNAL_SERVICE_TOKEN_DAY14_DEMO:-service_dev_day14_demo}
+      ABB_INTERNAL_SERVICE_TOKEN_NORMALIZER: ${ABB_INTERNAL_SERVICE_TOKEN_NORMALIZER:-service_dev_normalizer}
+      ABB_INTERNAL_SERVICE_TOKEN_SWARM_ENGINE: ${ABB_INTERNAL_SERVICE_TOKEN_SWARM_ENGINE:-service_dev_swarm_engine}
+      ABB_TENANT_ID: ${ABB_TENANT_ID:-tenant_dev}
+      APP_ENV: ${APP_ENV:-development}
+      NEO4J_URI: bolt://neo4j:7687
+      NEO4J_USER: ${NEO4J_USER:-neo4j}
+      NEO4J_PASSWORD: ${NEO4J_PASSWORD:-agentbb_dev}
+    ports:
+      - "${HOST_BIND_ADDRESS:-127.0.0.1}:8600:8600"
+    depends_on:
+      neo4j:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8600/health/live')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  detection-engine:
+    build:
+      context: .
+      dockerfile: services/detection-engine/Dockerfile
+    container_name: agentbb-detection-engine
+    environment:
+      ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS: ${ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS:-service_dev_prometheus}
+      ABB_INTERNAL_SERVICE_TOKEN_ACCOUNTING_MCP: ${ABB_INTERNAL_SERVICE_TOKEN_ACCOUNTING_MCP:-service_dev_accounting_mcp}
+      ABB_INTERNAL_SERVICE_TOKEN_DASHBOARD: ${ABB_INTERNAL_SERVICE_TOKEN_DASHBOARD:-service_dev_dashboard}
+      ABB_INTERNAL_SERVICE_TOKEN_DAY14_DEMO: ${ABB_INTERNAL_SERVICE_TOKEN_DAY14_DEMO:-service_dev_day14_demo}
+      ABB_INTERNAL_SERVICE_TOKEN_INCIDENT_ENGINE: ${ABB_INTERNAL_SERVICE_TOKEN_INCIDENT_ENGINE:-service_dev_incident_engine}
+      ABB_INTERNAL_SERVICE_TOKEN_NORMALIZER: ${ABB_INTERNAL_SERVICE_TOKEN_NORMALIZER:-service_dev_normalizer}
+      ABB_TENANT_ID: ${ABB_TENANT_ID:-tenant_dev}
+      APP_ENV: ${APP_ENV:-development}
+      DETECTION_DB_PATH: /data/detections.db
+    ports:
+      - "${HOST_BIND_ADDRESS:-127.0.0.1}:8700:8700"
+    volumes:
+      - detection_data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8700/health/live')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  incident-engine:
+    build:
+      context: .
+      dockerfile: services/incident-engine/Dockerfile
+    container_name: agentbb-incident-engine
+    environment:
+      ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS: ${ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS:-service_dev_prometheus}
+      ABB_INTERNAL_SERVICE_TOKEN_DASHBOARD: ${ABB_INTERNAL_SERVICE_TOKEN_DASHBOARD:-service_dev_dashboard}
+      ABB_INTERNAL_SERVICE_TOKEN_DAY14_DEMO: ${ABB_INTERNAL_SERVICE_TOKEN_DAY14_DEMO:-service_dev_day14_demo}
+      ABB_INTERNAL_SERVICE_TOKEN_INCIDENT_ENGINE: ${ABB_INTERNAL_SERVICE_TOKEN_INCIDENT_ENGINE:-service_dev_incident_engine}
+      ABB_INTERNAL_SERVICE_TOKEN_NORMALIZER: ${ABB_INTERNAL_SERVICE_TOKEN_NORMALIZER:-service_dev_normalizer}
+      ABB_TENANT_ID: ${ABB_TENANT_ID:-tenant_dev}
+      APP_ENV: ${APP_ENV:-development}
+      INCIDENT_DB_PATH: /data/incidents.db
+      ABB_DETECTION_ENGINE_URL: http://detection-engine:8700
+      INCIDENT_REQUEST_TIMEOUT_SECONDS: ${INCIDENT_REQUEST_TIMEOUT_SECONDS:-5}
+    ports:
+      - "${HOST_BIND_ADDRESS:-127.0.0.1}:8800:8800"
+    volumes:
+      - incident_data:/data
+    depends_on:
+      detection-engine:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8800/health/live')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  normalizer:
+    build:
+      context: .
+      dockerfile: services/normalizer/Dockerfile
+    container_name: agentbb-normalizer
+    environment:
+      ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS: ${ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS:-service_dev_prometheus}
+      ABB_INTERNAL_SERVICE_TOKEN_COLLECTOR: ${ABB_INTERNAL_SERVICE_TOKEN_COLLECTOR:-service_dev_collector}
+      ABB_INTERNAL_SERVICE_TOKEN_NORMALIZER: ${ABB_INTERNAL_SERVICE_TOKEN_NORMALIZER:-service_dev_normalizer}
+      ABB_NORMALIZER_ENABLE_OTEL_INGEST: ${ABB_NORMALIZER_ENABLE_OTEL_INGEST:-false}
+      ABB_NORMALIZER_ENABLE_OTEL_PREVIEW: ${ABB_NORMALIZER_ENABLE_OTEL_PREVIEW:-false}
+      ABB_TENANT_ID: ${ABB_TENANT_ID:-tenant_dev}
+      APP_ENV: ${APP_ENV:-development}
+      ABB_API_URL: http://api:8000
+      ABB_GRAPH_BUILDER_URL: http://graph-builder:8600
+      ABB_DETECTION_ENGINE_URL: http://detection-engine:8700
+      ABB_INCIDENT_ENGINE_URL: http://incident-engine:8800
+      NORMALIZER_DELIVERY_TIMEOUT_SECONDS: ${NORMALIZER_DELIVERY_TIMEOUT_SECONDS:-5}
+    ports:
+      - "${HOST_BIND_ADDRESS:-127.0.0.1}:8500:8500"
+    depends_on:
+      api:
+        condition: service_started
+      graph-builder:
+        condition: service_healthy
+      detection-engine:
+        condition: service_healthy
+      incident-engine:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8500/health/live')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  collector:
+    build:
+      context: .
+      dockerfile: services/collector/Dockerfile
+    container_name: agentbb-collector
+    environment:
+      ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS: ${ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS:-service_dev_prometheus}
+      ABB_INTERNAL_SERVICE_TOKEN_COLLECTOR: ${ABB_INTERNAL_SERVICE_TOKEN_COLLECTOR:-service_dev_collector}
+      ABB_COLLECTOR_SHARED_TOKEN: ${ABB_COLLECTOR_SHARED_TOKEN:-${COLLECTOR_SHARED_TOKEN:-collector_dev}}
+      ABB_COLLECTOR_ENABLE_OTEL_INGEST: ${ABB_COLLECTOR_ENABLE_OTEL_INGEST:-false}
+      ABB_TENANT_ID: ${ABB_TENANT_ID:-tenant_dev}
+      APP_ENV: ${APP_ENV:-development}
+      ABB_NORMALIZER_URL: http://normalizer:8500
+      COLLECTOR_SHARED_TOKEN: ${COLLECTOR_SHARED_TOKEN:-${ABB_COLLECTOR_SHARED_TOKEN:-collector_dev}}
+      COLLECTOR_SPOOL_PATH: /data/collector.db
+      COLLECTOR_MAX_BODY_BYTES: ${COLLECTOR_MAX_BODY_BYTES:-1048576}
+      COLLECTOR_MAX_BATCH_EVENTS: ${COLLECTOR_MAX_BATCH_EVENTS:-100}
+      COLLECTOR_MAX_PENDING_EVENTS: ${COLLECTOR_MAX_PENDING_EVENTS:-10000}
+      COLLECTOR_MAX_DELIVERY_ATTEMPTS: ${COLLECTOR_MAX_DELIVERY_ATTEMPTS:-5}
+    ports:
+      - "${HOST_BIND_ADDRESS:-127.0.0.1}:8400:8400"
+    volumes:
+      - collector_data:/data
+    depends_on:
+      normalizer:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8400/health/live')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  accounting-backend:
+    build:
+      context: .
+      dockerfile: services/accounting-backend/Dockerfile
+    container_name: agentbb-accounting-backend
+    environment:
+      ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS: ${ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS:-service_dev_prometheus}
+      ABB_INTERNAL_SERVICE_TOKEN_ACCOUNTING_MCP: ${ABB_INTERNAL_SERVICE_TOKEN_ACCOUNTING_MCP:-service_dev_accounting_mcp}
+      ABB_INTERNAL_SERVICE_TOKEN_DAY14_DEMO: ${ABB_INTERNAL_SERVICE_TOKEN_DAY14_DEMO:-service_dev_day14_demo}
+      ABB_TENANT_ID: ${ABB_TENANT_ID:-tenant_dev}
+      APP_ENV: ${APP_ENV:-development}
+      POSTGRES_DB: ${POSTGRES_DB:-agent_black_box}
+      POSTGRES_USER: ${POSTGRES_USER:-agentbb}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agentbb_dev}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      DEMO_RESET_TOKEN: ${DEMO_RESET_TOKEN:-demo_reset_dev}
+    ports:
+      - "${HOST_BIND_ADDRESS:-127.0.0.1}:8100:8100"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8100/health/live')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  accounting-mcp:
+    build:
+      context: .
+      dockerfile: services/accounting-mcp/Dockerfile
+    container_name: agentbb-accounting-mcp
+    environment:
+      ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS: ${ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS:-service_dev_prometheus}
+      ABB_INTERNAL_SERVICE_TOKEN_ACCOUNTING_MCP: ${ABB_INTERNAL_SERVICE_TOKEN_ACCOUNTING_MCP:-service_dev_accounting_mcp}
+      ABB_INTERNAL_SERVICE_TOKEN_DEMO_FINANCE: ${ABB_INTERNAL_SERVICE_TOKEN_DEMO_FINANCE:-service_dev_demo_finance}
+      ABB_TENANT_ID: ${ABB_TENANT_ID:-tenant_dev}
+      APP_ENV: ${APP_ENV:-development}
+      ACCOUNTING_BACKEND_URL: http://accounting-backend:8100
+      ABB_COLLECTOR_URL: http://collector:8400
+      ABB_COLLECTOR_TOKEN: ${COLLECTOR_SHARED_TOKEN:-collector_dev}
+      MCP_SERVICE_IDENTITY: ${MCP_SERVICE_IDENTITY:-finance-service}
+      MCP_SERVER_ID: ${MCP_SERVER_ID:-mcp_accounting}
+      MCP_CONTAINMENT_MODE: ${MCP_CONTAINMENT_MODE:-disabled}
+      MCP_CONTAINMENT_SIGNAL_ENABLED: ${MCP_CONTAINMENT_SIGNAL_ENABLED:-false}
+      MCP_CONTAINMENT_SIGNAL_FAIL_CLOSED: ${MCP_CONTAINMENT_SIGNAL_FAIL_CLOSED:-false}
+      MCP_CONTAINMENT_SIGNAL_WAIT_SECONDS: ${MCP_CONTAINMENT_SIGNAL_WAIT_SECONDS:-0.75}
+      MCP_CONTAINMENT_SIGNAL_POLL_SECONDS: ${MCP_CONTAINMENT_SIGNAL_POLL_SECONDS:-0.05}
+      ABB_DETECTION_ENGINE_URL: http://detection-engine:8700
+      MCP_AUTHORITY_GRANT_ID: ${MCP_AUTHORITY_GRANT_ID:-grant_finance_service}
+      MCP_AUTHORITY_ISSUER_ID: ${MCP_AUTHORITY_ISSUER_ID:-accounting-platform}
+      MCP_AUTHORITY_CAPABILITIES: ${MCP_AUTHORITY_CAPABILITIES:-invoice.list,invoice.read,invoice.delete}
+      MCP_AUTHORITY_ALLOWED_ACTIONS: ${MCP_AUTHORITY_ALLOWED_ACTIONS:-list,read,delete}
+      MCP_AUTHORITY_RESOURCE_SCOPES: ${MCP_AUTHORITY_RESOURCE_SCOPES:-invoice}
+    ports:
+      - "${HOST_BIND_ADDRESS:-127.0.0.1}:8200:8200"
+    depends_on:
+      collector:
+        condition: service_healthy
+      detection-engine:
+        condition: service_healthy
+      accounting-backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8200/health/live')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  demo-finance:
+    build:
+      context: .
+      dockerfile: apps/demo-finance/Dockerfile
+    container_name: agentbb-demo-finance
+    environment:
+      ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS: ${ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS:-service_dev_prometheus}
+      ABB_INTERNAL_SERVICE_TOKEN_DAY14_DEMO: ${ABB_INTERNAL_SERVICE_TOKEN_DAY14_DEMO:-service_dev_day14_demo}
+      ABB_INTERNAL_SERVICE_TOKEN_DEMO_FINANCE: ${ABB_INTERNAL_SERVICE_TOKEN_DEMO_FINANCE:-service_dev_demo_finance}
+      ABB_TENANT_ID: ${ABB_TENANT_ID:-tenant_dev}
+      APP_ENV: ${APP_ENV:-development}
+      ABB_COLLECTOR_URL: http://collector:8400
+      ABB_COLLECTOR_TOKEN: ${COLLECTOR_SHARED_TOKEN:-collector_dev}
+      ACCOUNTING_MCP_URL: http://accounting-mcp:8200
+    ports:
+      - "${HOST_BIND_ADDRESS:-127.0.0.1}:8300:8300"
+    depends_on:
+      collector:
+        condition: service_healthy
+      accounting-mcp:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8300/health/live')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  swarm-engine:
+    build:
+      context: .
+      dockerfile: services/swarm-engine/Dockerfile
+    container_name: agentbb-swarm-engine
+    environment:
+      ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS: ${ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS:-service_dev_prometheus}
+      ABB_INTERNAL_SERVICE_TOKEN_DASHBOARD: ${ABB_INTERNAL_SERVICE_TOKEN_DASHBOARD:-service_dev_dashboard}
+      ABB_INTERNAL_SERVICE_TOKEN_SWARM_ENGINE: ${ABB_INTERNAL_SERVICE_TOKEN_SWARM_ENGINE:-service_dev_swarm_engine}
+      ABB_TENANT_ID: ${ABB_TENANT_ID:-tenant_dev}
+      APP_ENV: ${APP_ENV:-development}
+      ABB_GRAPH_BUILDER_URL: http://graph-builder:8600
+      SWARM_REQUEST_TIMEOUT_SECONDS: ${SWARM_REQUEST_TIMEOUT_SECONDS:-5}
+    ports:
+      - "${HOST_BIND_ADDRESS:-127.0.0.1}:8900:8900"
+    depends_on:
+      api:
+        condition: service_started
+      graph-builder:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8900/health/live')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  dashboard:
+    build:
+      context: ./apps/dashboard
+      dockerfile: Dockerfile
+    container_name: agentbb-dashboard
+    environment:
+      HOSTNAME: "0.0.0.0"
+      PORT: "3000"
+      ABB_INTERNAL_SERVICE_TOKEN_DASHBOARD: ${ABB_INTERNAL_SERVICE_TOKEN_DASHBOARD:-service_dev_dashboard}
+      ABB_TENANT_ID: ${ABB_TENANT_ID:-tenant_dev}
+      APP_ENV: ${APP_ENV:-development}
+      ABB_INCIDENT_ENGINE_URL: http://incident-engine:8800
+      ABB_API_URL: http://api:8000
+      ABB_GRAPH_BUILDER_URL: http://graph-builder:8600
+      ABB_DETECTION_ENGINE_URL: http://detection-engine:8700
+      ABB_SWARM_ENGINE_URL: http://swarm-engine:8900
+      DASHBOARD_RUN_ID: ${DASHBOARD_RUN_ID:-run_invoice_001}
+      DASHBOARD_RESOURCE_ID: ${DASHBOARD_RESOURCE_ID:-invoice_7281}
+      DASHBOARD_ALLOW_DEMO_FALLBACK: ${DASHBOARD_ALLOW_DEMO_FALLBACK:-true}
+      DASHBOARD_UPSTREAM_TIMEOUT_MS: ${DASHBOARD_UPSTREAM_TIMEOUT_MS:-8000}
+    ports:
+      - "${HOST_BIND_ADDRESS:-127.0.0.1}:3000:3000"
+    depends_on:
+      graph-builder:
+        condition: service_healthy
+      detection-engine:
+        condition: service_healthy
+      incident-engine:
+        condition: service_healthy
+
+
+  prometheus:
+    image: prom/prometheus@sha256:6976aa8a60fec930796ce5772b8d12da7a318a5daa8d40d69c5c7819a05eeed7
+    container_name: agentbb-prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./infrastructure/observability/prometheus-dev.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infrastructure/observability/agentbb-rules.yml:/etc/prometheus/agentbb-rules.yml:ro
+      - prometheus_data:/prometheus
+    depends_on:
+      - api
+      - accounting-backend
+      - accounting-mcp
+      - demo-finance
+      - collector
+      - normalizer
+      - graph-builder
+      - detection-engine
+      - incident-engine
+      - swarm-engine
+
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    container_name: agentbb-alertmanager
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+    ports:
+      - "127.0.0.1:9093:9093"
+    volumes:
+      - ./infrastructure/observability/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager_data:/alertmanager
+
+  grafana:
+    image: grafana/grafana:11.6.0
+    container_name: agentbb-grafana
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${ABB_GRAFANA_ADMIN_PASSWORD:-agentbb-dev-grafana}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      ABB_GRAFANA_PROMETHEUS_URL: ${ABB_GRAFANA_PROMETHEUS_URL:-http://prometheus:9090}
+    ports:
+      - "127.0.0.1:3001:3000"
+    volumes:
+      - ./infrastructure/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infrastructure/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
+
+volumes:
+  postgres_data:
+  neo4j_data:
+  collector_data:
+  detection_data:
+  incident_data:
+  prometheus_data:
+  alertmanager_data:
+  grafana_data:

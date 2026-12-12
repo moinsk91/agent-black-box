@@ -1,73 +1,119 @@
-# Agent Black Box (ABB)
+# Agent Black Box
 
-**Investigate AI-agent actions with causal graphs.**
+**Security-grade causal flight recorder and investigation platform for autonomous AI agents.**
 
-Agent Black Box is an AI-agent security forensics platform focused on understanding agent and Model Context Protocol (MCP) tool activity, suspicious actions, and the sequence of events around an incident.
+Licensed under the [Apache License 2.0](LICENSE).
 
-**Current status:** Hosted, invite-only **Closed Beta V1** using **synthetic demonstration data**. The beta is **observation-only**. It does **not** intercept or block actions, stop financial transactions, or provide automated containment.
+Agent Black Box records structured security telemetry across multi-agent delegations, MCP tool calls, external untrusted inputs, and backend state changes—then projects them into a **Neo4j causal & authority graph**, runs deterministic **security detections**, correlates **incidents**, and renders an interactive **Next.js investigation console**.
 
-## Product walkthrough (synthetic demonstration)
+> **Release Status (`v1.0.0-rc1`):** First open-source release candidate under the **Apache License 2.0**. Default mode is **observation-only** (`ABB_CONTAINMENT_DEFAULT_MODE=observe`, `MCP_CONTAINMENT_MODE=disabled`). It does **not** guarantee threat prevention or autonomous containment.
 
-The media below comes from **one previously shared, real ABB V1 dashboard screenshot** showing synthetic demonstration data. The graph and incident images are **detail crops of that same screen**, not separate recordings or new product features.
+---
 
-![ABB Closed Beta V1 synthetic investigation overview](docs/media/abb-overview-synthetic.jpg)
+## Visual Walkthrough (Synthetic Demonstration)
+
+The media below comes from a real Agent Black Box V1 dashboard screenshot showing **synthetic demonstration data** (`docs/media/`). The detail views are crops of that same synthetic investigation screen.
+
+![Agent Black Box synthetic investigation overview](docs/media/abb-overview-synthetic.jpg)
 
 | Causal graph detail | Incident investigation detail |
 | --- | --- |
-| ![Causal graph detail crop from the same synthetic ABB overview](docs/media/abb-causal-graph-crop.jpg) | ![Incident detail crop from the same synthetic ABB overview](docs/media/abb-incident-detail-crop.jpg) |
+| ![Causal graph detail crop](docs/media/abb-causal-graph-crop.jpg) | ![Incident detail crop](docs/media/abb-incident-detail-crop.jpg) |
 
-**Authority mismatch indicator (same synthetic screen):**
+![Authority mismatch detail crop](docs/media/abb-authority-mismatch-crop.jpg)
 
-![Authority mismatch detail crop from the same ABB synthetic overview](docs/media/abb-authority-mismatch-crop.jpg)
+- **[Watch the 28-second screenshot tour](docs/media/abb-v1-screenshot-tour.mp4)** *(silent screenshot-based orientation, not a live customer recording)* · See [docs/OVERVIEW.md](docs/OVERVIEW.md) and [docs/EVALUATION.md](docs/EVALUATION.md).
 
-### Short video preview
+---
 
-**[Watch the 28-second ABB V1 screenshot tour](docs/media/abb-v1-screenshot-tour.mp4)**
+## Architecture Overview
 
-This **silent, screenshot-based tour is not a live application recording**. It is intended as a quick visual orientation. For an interactive technical walkthrough, [request access to the invite-only synthetic demo](https://abbxai.com) or contact **contact@abbxai.com**.
+```text
+Agent / MCP / OTel Telemetry Producers
+                │
+                ▼
+         Collector (:8400)         [SQLite durable spool, pre-spool sanitizer]
+                │
+                ▼
+        Normalizer (:8500)         [Canonical SecurityEvent v0.1]
+     ┌──────────┼──────────┬───────────────┐
+     ▼          ▼          ▼               ▼
+ API (:8000)  Graph      Detection      Incident
+     │        Builder    Engine (:8700) Engine (:8800)
+     ▼        (:8600)         │               │
+ PostgreSQL     │             └───────┬───────┘
+                ▼                     │
+              Neo4j                   │
+                │                     │
+         Swarm Engine (:8900)         │
+                │                     │
+                └──────────┬──────────┘
+                           ▼
+               Investigation Dashboard (:3000)
+```
 
-**Current limitations:** The media does not demonstrate threat prevention, live customer incident handling, action blocking, containment, or a production customer deployment. V2 runtime guardrails are planned, not shipped.
+For full component details, canonical event schemas, evidence integrity tiers, and security boundaries, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## Why we are building it
+---
 
-As AI agents gain access to tools, APIs, and data, security teams need a clearer way to investigate unexpected tool calls and permission-related activity. ABB explores how to connect tool events, identities, resources, detections, and incidents into a causal investigation view.
+## Implemented Capabilities vs. Future Roadmap
 
-## What the beta demonstrates
+### Implemented Today
+- **Canonical Security Telemetry (`packages/schemas`, `packages/source_events`):** Durable SQLite-spooled collector (`:8400`) and normalizer (`:8500`) producing canonical `SecurityEvent` records stored in PostgreSQL (`:8000`).
+- **OpenTelemetry / OpenInference Adapter (Opt-In):** Pre-spool attribute sanitizer (`packages/source_events/otel_sanitizer.py`) and reusable `packages.agent_telemetry` helper (`AgentRunTracer`) that reject raw prompt/secret smuggling while mapping spans to canonical events (`ABB_COLLECTOR_ENABLE_OTEL_INGEST=true`, `ABB_NORMALIZER_ENABLE_OTEL_INGEST=true`).
+- **Causal & Authority Graph Projection (`services/graph-builder`, Neo4j):** Deterministic projection of `Task`, `Input`, `Agent`, `Tool`, `Identity`, `AuthorityGrant`, `Capability`, `ResourceScope`, and `Resource` nodes and edges.
+- **Deterministic Detection Rules (`services/detection-engine`):** `ABB-001` (untrusted external input influence), `ABB-002` (multi-hop delegation chain), `ABB-003` (authority/capability mismatch), and `ABB-004` (destructive action on sensitive resource), clearly distinguishing `VERIFIED` corroborated findings from `PROVISIONAL_UNVERIFIED` telemetry-only findings.
+- **Incident Correlation & Facts-Only Explanation (`services/incident-engine`):** Correlates detections into structured incidents with risk score, authority mismatch rating, evidence integrity verdict (`VERIFIED` / `PARTIAL` / `UNVERIFIED`), and deterministic facts-only explanations.
+- **Swarm Risk Assessment (`services/swarm-engine`):** Graph-based multi-agent delegation and authority-path risk analysis.
+- **Investigation Console (`apps/dashboard`):** Dark-mode Next.js 16 + React Flow (`@xyflow/react`) console with layered causal graph layout, authority graph view, timeline-to-graph highlighting, run discovery, and honest evidence-provenance badges.
+- **Synthetic Reference Demos:**
+  1. **Invoice 7281 MCP Demo** (`apps/demo-finance`, `services/accounting-mcp`, `services/accounting-backend`, `scripts/day14_demo.py`) — end-to-end corroborated destructive delete with hash-chained backend audit.
+  2. **Multi-Agent Swarm OTel Demo** (`examples/swarm_demo/`, `docs/demo/swarm-demo/`) — 18-event, 5-detection (`PROVISIONAL_UNVERIFIED`), 1-incident (`CRITICAL` / `PARTIAL`), 15-node / 21-edge causal graph scenario (`run_swarm_demo_001`).
+- **Security Hardening Primitives:** Per-service `X-AgentBB-Service-Token` middleware, collector `X-AgentBB-Collector-Token`, fail-closed Nginx ingress overlay (`docker-compose.production.yml`), optional Cloudflare Access RS256 JWT verifier (`packages/cloudflare_access.py`), Gitleaks guardrail (`.gitleaks.toml`), and PostgreSQL/SQLite backup utilities.
 
-- AI-agent and MCP tool activity visibility within a controlled demonstration.
-- Correlation of synthetic events and provisional suspicious-behavior detections.
-- Causal graphs to help reconstruct the sequence of agent and tool actions.
-- Incident and evidence views intended to support investigation.
-- Investigation of authorization or authority mismatches in synthetic scenarios.
+### Future Roadmap (Not Yet Implemented)
+- Built-in multi-tenant RBAC, tenant-scoped query isolation, and native browser SSO/OIDC login UI.
+- Automated enforcement/containment policies enabled by default (current release is **observation-only by default**).
+- Distributed message broker ingestion (Kafka/NATS) and horizontal multi-node clustering.
+- Cloud KMS / external secrets-manager native integrations.
 
-The current demonstration is **not** evidence of protection against live attacks or suitability for real customer-sensitive data.
+---
 
-## Request a technical demo
+## Quick Start (Local-Only)
 
-We are looking for AI-agent developers, MCP builders, and security engineers willing to give practical feedback on a **synthetic-data demonstration**.
+All services in `docker-compose.yml` bind exclusively to `127.0.0.1`.
 
-- Website: **https://abbxai.com**
-- Beta/demo enquiries: **contact@abbxai.com**
+```bash
+# 1. Create your local .env from the safe placeholder template
+cp .env.example .env
 
-Access to the hosted beta is granted individually; **this repository does not provide unrestricted access**. Do not submit live credentials, sensitive incident data, or production customer records.
+# 2. Start the core stack (or full stack with Prometheus/Grafana)
+docker compose up --build -d
 
-## What is public in this repository?
+# 3. Open the Investigation Dashboard
+#    http://127.0.0.1:3000
+```
 
-This is a **documentation and community-feedback showcase**, not a source-code release. It contains public product information and demo/evaluation guidance only. It does **not** include ABB's proprietary detection engine, production configuration, infrastructure, secrets, or a runnable software distribution.
+### Run the Synthetic Demos
 
-**No open-source license is granted for ABB software by this repository.** Please do not assume that a public GitHub repository makes the proprietary application open source.
+1. **Controlled Invoice 7281 Demo (14-point acceptance):**
+   ```bash
+   python3 scripts/day14_demo.py
+   ```
+2. **Multi-Agent Swarm OTel Demo (`run_swarm_demo_001`):**
+   Enable `ABB_COLLECTOR_ENABLE_OTEL_INGEST=true` and `ABB_NORMALIZER_ENABLE_OTEL_INGEST=true` in `.env`, restart `collector` and `normalizer`, and follow [docs/demo/swarm-demo/README.md](docs/demo/swarm-demo/README.md) or run `python3 examples/instrumented_otel_agent_mcp.py`.
 
-## Roadmap (not shipped)
+See [docs/INSTALLATION_AND_TROUBLESHOOTING.md](docs/INSTALLATION_AND_TROUBLESHOOTING.md) for detailed setup, core-only startup, backups, and troubleshooting.
 
-We are exploring an optional **Runtime Guardrails V2** direction, including evaluated interception policies and human approval controls. These are proposed features only, subject to architecture review, testing, and separate release decisions. **Closed Beta V1 does not enforce blocking.**
+---
 
-## Give feedback
+## Security & Privacy
 
-Useful questions include:
+- **Observation-Only Default:** Automatic blocking is disabled by default (`ABB_CONTAINMENT_DEFAULT_MODE=observe`, `MCP_CONTAINMENT_MODE=disabled`).
+- **Local-Only Bindings:** Never expose port `3000` directly to the internet; `apps/dashboard` does not include built-in user authentication.
+- **Vulnerability Reporting:** See [SECURITY.md](SECURITY.md).
 
-1. Which AI-agent or MCP tool actions are hardest for you to investigate?
-2. What evidence would help explain an unexpected action?
-3. Are causal graphs useful during incident triage?
-4. What would you need before testing a security tool in your environment?
+## Contributing & License
 
-See [Demo and evaluation guide](docs/EVALUATION.md). For suspected vulnerabilities, read [Security policy](SECURITY.md) rather than opening a public issue.
+- Contributions are welcome under the Apache License 2.0 — see [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+- See [LICENSE](LICENSE) and [NOTICE](NOTICE) for full license and third-party attribution details.

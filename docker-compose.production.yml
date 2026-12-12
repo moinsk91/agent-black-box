@@ -1,0 +1,836 @@
+services:
+  postgres:
+    user: "70:70"
+    volumes:
+      - ${ABB_TLS_ROOT_HOST_PATH}:/run/agentbb-tls:ro
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+      - /var/run/postgresql:rw,nosuid,nodev,size=8m
+    pids_limit: 256
+    mem_limit: 512m
+    cpus: 1.00
+    restart: unless-stopped
+    command:
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/run/agentbb-tls/postgres.crt
+      - -c
+      - ssl_key_file=/run/agentbb-tls/postgres.key
+      - -c
+      - ssl_ca_file=/run/agentbb-tls/ca.pem
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set for production}
+    ports: !reset []
+    networks:
+      - data
+
+
+  postgres-migrate:
+    user: "10001:10001"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    pids_limit: 128
+    mem_limit: 256m
+    cpus: 0.25
+    build:
+      context: .
+      dockerfile: services/accounting-backend/Dockerfile
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-agent_black_box}
+      POSTGRES_USER: ${POSTGRES_USER:-agentbb}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set for production}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+    command:
+      - python
+      - /workspace/scripts/postgres_migrate.py
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - data
+
+  neo4j:
+    # P7 validated exception: Neo4j root filesystem must remain writable.
+    user: "7474:7474"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=256m
+    pids_limit: 512
+    mem_limit: 1536m
+    cpus: 2.00
+    restart: unless-stopped
+    environment:
+      NEO4J_AUTH: ${NEO4J_USER:-neo4j}/${NEO4J_PASSWORD:?NEO4J_PASSWORD must be set for production}
+    ports: !reset []
+    networks:
+      - data
+
+  api:
+    user: "10001:10001"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    pids_limit: 256
+    mem_limit: 256m
+    cpus: 0.50
+    init: true
+    restart: unless-stopped
+    environment:
+      ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS: ${ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS:?ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS must be set for production}
+      ABB_INTERNAL_SERVICE_TOKEN_DASHBOARD: ${ABB_INTERNAL_SERVICE_TOKEN_DASHBOARD:?ABB_INTERNAL_SERVICE_TOKEN_DASHBOARD must be set for production}
+      ABB_INTERNAL_SERVICE_TOKEN_NORMALIZER: ${ABB_INTERNAL_SERVICE_TOKEN_NORMALIZER:?ABB_INTERNAL_SERVICE_TOKEN_NORMALIZER must be set for production}
+      ABB_TENANT_ID: ${ABB_TENANT_ID:?ABB_TENANT_ID must be set for production}
+      APP_ENV: production
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set for production}
+      NEO4J_PASSWORD: ${NEO4J_PASSWORD:?NEO4J_PASSWORD must be set for production}
+    depends_on:
+      postgres-migrate:
+        condition: service_completed_successfully
+    ports: !reset []
+    command:
+      - uvicorn
+      - app.main:app
+      - --no-access-log
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --ssl-certfile
+      - /run/agentbb-tls/tls.crt
+      - --ssl-keyfile
+      - /run/agentbb-tls/tls.key
+    volumes:
+      - "${ABB_TLS_ROOT_HOST_PATH:?ABB_TLS_ROOT_HOST_PATH must be set for production}/api.crt:/run/agentbb-tls/tls.crt:ro"
+      - "${ABB_TLS_ROOT_HOST_PATH:?ABB_TLS_ROOT_HOST_PATH must be set for production}/api.key:/run/agentbb-tls/tls.key:ro"
+      - "${ABB_TLS_ROOT_HOST_PATH:?ABB_TLS_ROOT_HOST_PATH must be set for production}/ca.pem:/run/agentbb-tls/ca.pem:ro"
+    networks:
+      - core
+      - data
+
+  graph-builder:
+    user: "10001:10001"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    pids_limit: 256
+    mem_limit: 256m
+    cpus: 0.50
+    init: true
+    restart: unless-stopped
+    environment:
+      ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS: ${ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS:?ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS must be set for production}
+      ABB_INTERNAL_SERVICE_TOKEN_DASHBOARD: ${ABB_INTERNAL_SERVICE_TOKEN_DASHBOARD:?ABB_INTERNAL_SERVICE_TOKEN_DASHBOARD must be set for production}
+      ABB_INTERNAL_SERVICE_TOKEN_DAY14_DEMO: ${ABB_INTERNAL_SERVICE_TOKEN_DAY14_DEMO:?ABB_INTERNAL_SERVICE_TOKEN_DAY14_DEMO must be set for production}
+      ABB_INTERNAL_SERVICE_TOKEN_NORMALIZER: ${ABB_INTERNAL_SERVICE_TOKEN_NORMALIZER:?ABB_INTERNAL_SERVICE_TOKEN_NORMALIZER must be set for production}
+      ABB_INTERNAL_SERVICE_TOKEN_SWARM_ENGINE: ${ABB_INTERNAL_SERVICE_TOKEN_SWARM_ENGINE:?ABB_INTERNAL_SERVICE_TOKEN_SWARM_ENGINE must be set for production}
+      ABB_TENANT_ID: ${ABB_TENANT_ID:?ABB_TENANT_ID must be set for production}
+      APP_ENV: production
+      NEO4J_PASSWORD: ${NEO4J_PASSWORD:?NEO4J_PASSWORD must be set for production}
+    ports: !reset []
+    command:
+      - uvicorn
+      - app.main:app
+      - --no-access-log
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8600"
+      - --ssl-certfile
+      - /run/agentbb-tls/tls.crt
+      - --ssl-keyfile
+      - /run/agentbb-tls/tls.key
+    volumes:
+      - "${ABB_TLS_ROOT_HOST_PATH:?ABB_TLS_ROOT_HOST_PATH must be set for production}/graph-builder.crt:/run/agentbb-tls/tls.crt:ro"
+      - "${ABB_TLS_ROOT_HOST_PATH:?ABB_TLS_ROOT_HOST_PATH must be set for production}/graph-builder.key:/run/agentbb-tls/tls.key:ro"
+      - "${ABB_TLS_ROOT_HOST_PATH:?ABB_TLS_ROOT_HOST_PATH must be set for production}/ca.pem:/run/agentbb-tls/ca.pem:ro"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import ssl,urllib.request; c=ssl.create_default_context(cafile='/run/agentbb-tls/ca.pem'); urllib.request.urlopen('https://graph-builder:8600/health/live', context=c)"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks:
+      - core
+      - data
+
+  detection-engine:
+    user: "10001:10001"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    pids_limit: 256
+    mem_limit: 256m
+    cpus: 0.50
+    init: true
+    restart: unless-stopped
+    environment:
+      ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS: ${ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS:?ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS must be set for production}
+      ABB_INTERNAL_SERVICE_TOKEN_ACCOUNTING_MCP: ${ABB_INTERNAL_SERVICE_TOKEN_ACCOUNTING_MCP:?ABB_INTERNAL_SERVICE_TOKEN_ACCOUNTING_MCP must be set for production}
+      ABB_INTERNAL_SERVICE_TOKEN_DASHBOARD: ${ABB_INTERNAL_SERVICE_TOKEN_DASHBOARD:?ABB_INTERNAL_SERVICE_TOKEN_DASHBOARD must be set for production}
+      ABB_INTERNAL_SERVICE_TOKEN_DAY14_DEMO: ${ABB_INTERNAL_SERVICE_TOKEN_DAY14_DEMO:?ABB_INTERNAL_SERVICE_TOKEN_DAY14_DEMO must be set for production}
+      ABB_INTERNAL_SERVICE_TOKEN_INCIDENT_ENGINE: ${ABB_INTERNAL_SERVICE_TOKEN_INCIDENT_ENGINE:?ABB_INTERNAL_SERVICE_TOKEN_INCIDENT_ENGINE must be set for production}
+      ABB_INTERNAL_SERVICE_TOKEN_NORMALIZER: ${ABB_INTERNAL_SERVICE_TOKEN_NORMALIZER:?ABB_INTERNAL_SERVICE_TOKEN_NORMALIZER must be set for production}
+      ABB_TENANT_ID: ${ABB_TENANT_ID:?ABB_TENANT_ID must be set for production}
+      APP_ENV: production
+    ports: !reset []
+    command:
+      - uvicorn
+      - app.main:app
+      - --no-access-log
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8700"
+      - --ssl-certfile
+      - /run/agentbb-tls/tls.crt
+      - --ssl-keyfile
+      - /run/agentbb-tls/tls.key
+    volumes:
+      - "${ABB_TLS_ROOT_HOST_PATH:?ABB_TLS_ROOT_HOST_PATH must be set for production}/detection-engine.crt:/run/agentbb-tls/tls.crt:ro"
+      - "${ABB_TLS_ROOT_HOST_PATH:?ABB_TLS_ROOT_HOST_PATH must be set for production}/detection-engine.key:/run/agentbb-tls/tls.key:ro"
+      - "${ABB_TLS_ROOT_HOST_PATH:?ABB_TLS_ROOT_HOST_PATH must be set for production}/ca.pem:/run/agentbb-tls/ca.pem:ro"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import ssl,urllib.request; c=ssl.create_default_context(cafile='/run/agentbb-tls/ca.pem'); urllib.request.urlopen('https://detection-engine:8700/health/live', context=c)"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks:
+      - core
+
+  incident-engine:
+    user: "10001:10001"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    pids_limit: 256
+    mem_limit: 256m
+    cpus: 0.50
+    init: true
+    restart: unless-stopped
+    environment:
+      ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS: ${ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS:?ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS must be set for production}
+      ABB_DETECTION_ENGINE_URL: https://detection-engine:8700
+      ABB_INTERNAL_CA_FILE: /run/agentbb-tls/ca.pem
+      ABB_INTERNAL_SERVICE_TOKEN_DASHBOARD: ${ABB_INTERNAL_SERVICE_TOKEN_DASHBOARD:?ABB_INTERNAL_SERVICE_TOKEN_DASHBOARD must be set for production}
+      ABB_INTERNAL_SERVICE_TOKEN_DAY14_DEMO: ${ABB_INTERNAL_SERVICE_TOKEN_DAY14_DEMO:?ABB_INTERNAL_SERVICE_TOKEN_DAY14_DEMO must be set for production}
+      ABB_INTERNAL_SERVICE_TOKEN_INCIDENT_ENGINE: ${ABB_INTERNAL_SERVICE_TOKEN_INCIDENT_ENGINE:?ABB_INTERNAL_SERVICE_TOKEN_INCIDENT_ENGINE must be set for production}
+      ABB_INTERNAL_SERVICE_TOKEN_NORMALIZER: ${ABB_INTERNAL_SERVICE_TOKEN_NORMALIZER:?ABB_INTERNAL_SERVICE_TOKEN_NORMALIZER must be set for production}
+      ABB_TENANT_ID: ${ABB_TENANT_ID:?ABB_TENANT_ID must be set for production}
+      APP_ENV: production
+    ports: !reset []
+    command:
+      - uvicorn
+      - app.main:app
+      - --no-access-log
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8800"
+      - --ssl-certfile
+      - /run/agentbb-tls/tls.crt
+      - --ssl-keyfile
+      - /run/agentbb-tls/tls.key
+    volumes:
+      - "${ABB_TLS_ROOT_HOST_PATH:?ABB_TLS_ROOT_HOST_PATH must be set for production}/incident-engine.crt:/run/agentbb-tls/tls.crt:ro"
+      - "${ABB_TLS_ROOT_HOST_PATH:?ABB_TLS_ROOT_HOST_PATH must be set for production}/incident-engine.key:/run/agentbb-tls/tls.key:ro"
+      - "${ABB_TLS_ROOT_HOST_PATH:?ABB_TLS_ROOT_HOST_PATH must be set for production}/ca.pem:/run/agentbb-tls/ca.pem:ro"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import ssl,urllib.request; c=ssl.create_default_context(cafile='/run/agentbb-tls/ca.pem'); urllib.request.urlopen('https://incident-engine:8800/health/live', context=c)"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks:
+      - core
+
+  normalizer:
+    user: "10001:10001"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    pids_limit: 256
+    mem_limit: 256m
+    cpus: 0.50
+    init: true
+    restart: unless-stopped
+    environment:
+      ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS: ${ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS:?ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS must be set for production}
+      ABB_API_URL: https://api:8000
+      ABB_GRAPH_BUILDER_URL: https://graph-builder:8600
+      ABB_DETECTION_ENGINE_URL: https://detection-engine:8700
+      ABB_INCIDENT_ENGINE_URL: https://incident-engine:8800
+      ABB_INTERNAL_CA_FILE: /run/agentbb-tls/ca.pem
+      ABB_INTERNAL_SERVICE_TOKEN_COLLECTOR: ${ABB_INTERNAL_SERVICE_TOKEN_COLLECTOR:?ABB_INTERNAL_SERVICE_TOKEN_COLLECTOR must be set for production}
+      ABB_INTERNAL_SERVICE_TOKEN_NORMALIZER: ${ABB_INTERNAL_SERVICE_TOKEN_NORMALIZER:?ABB_INTERNAL_SERVICE_TOKEN_NORMALIZER must be set for production}
+      ABB_TENANT_ID: ${ABB_TENANT_ID:?ABB_TENANT_ID must be set for production}
+      APP_ENV: production
+    ports: !reset []
+    command:
+      - uvicorn
+      - app.main:app
+      - --no-access-log
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8500"
+      - --ssl-certfile
+      - /run/agentbb-tls/tls.crt
+      - --ssl-keyfile
+      - /run/agentbb-tls/tls.key
+    volumes:
+      - "${ABB_TLS_ROOT_HOST_PATH:?ABB_TLS_ROOT_HOST_PATH must be set for production}/normalizer.crt:/run/agentbb-tls/tls.crt:ro"
+      - "${ABB_TLS_ROOT_HOST_PATH:?ABB_TLS_ROOT_HOST_PATH must be set for production}/normalizer.key:/run/agentbb-tls/tls.key:ro"
+      - "${ABB_TLS_ROOT_HOST_PATH:?ABB_TLS_ROOT_HOST_PATH must be set for production}/ca.pem:/run/agentbb-tls/ca.pem:ro"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import ssl,urllib.request; c=ssl.create_default_context(cafile='/run/agentbb-tls/ca.pem'); urllib.request.urlopen('https://normalizer:8500/health/live', context=c)"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks:
+      - core
+
+  collector:
+    user: "10001:10001"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    pids_limit: 256
+    mem_limit: 256m
+    cpus: 0.50
+    init: true
+    restart: unless-stopped
+    environment:
+      ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS: ${ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS:?ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS must be set for production}
+      ABB_NORMALIZER_URL: https://normalizer:8500
+      ABB_INTERNAL_CA_FILE: /run/agentbb-tls/ca.pem
+      ABB_INTERNAL_SERVICE_TOKEN_COLLECTOR: ${ABB_INTERNAL_SERVICE_TOKEN_COLLECTOR:?ABB_INTERNAL_SERVICE_TOKEN_COLLECTOR must be set for production}
+      ABB_TENANT_ID: ${ABB_TENANT_ID:?ABB_TENANT_ID must be set for production}
+      APP_ENV: production
+      ABB_SHARED_RATE_LIMIT_URL: https://rate-limit:8050/v1/check
+      ABB_RATE_LIMIT_FAIL_CLOSED: "true"
+      ABB_TRUST_PROXY_HEADERS: "true"
+      COLLECTOR_SHARED_TOKEN: ${COLLECTOR_SHARED_TOKEN:?COLLECTOR_SHARED_TOKEN must be set for production}
+    depends_on:
+      rate-limit:
+        condition: service_healthy
+    ports: !reset []
+    command:
+      - uvicorn
+      - app.main:app
+      - --no-access-log
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8400"
+      - --ssl-certfile
+      - /run/agentbb-tls/tls.crt
+      - --ssl-keyfile
+      - /run/agentbb-tls/tls.key
+    volumes:
+      - "${ABB_TLS_ROOT_HOST_PATH:?ABB_TLS_ROOT_HOST_PATH must be set for production}/collector.crt:/run/agentbb-tls/tls.crt:ro"
+      - "${ABB_TLS_ROOT_HOST_PATH:?ABB_TLS_ROOT_HOST_PATH must be set for production}/collector.key:/run/agentbb-tls/tls.key:ro"
+      - "${ABB_TLS_ROOT_HOST_PATH:?ABB_TLS_ROOT_HOST_PATH must be set for production}/ca.pem:/run/agentbb-tls/ca.pem:ro"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import ssl,urllib.request; c=ssl.create_default_context(cafile='/run/agentbb-tls/ca.pem'); urllib.request.urlopen('https://collector:8400/health/live', context=c)"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks:
+      - edge
+      - core
+
+  accounting-backend:
+    user: "10001:10001"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    pids_limit: 256
+    mem_limit: 256m
+    cpus: 0.50
+    init: true
+    restart: unless-stopped
+    environment:
+      ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS: ${ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS:?ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS must be set for production}
+      ABB_INTERNAL_SERVICE_TOKEN_ACCOUNTING_MCP: ${ABB_INTERNAL_SERVICE_TOKEN_ACCOUNTING_MCP:?ABB_INTERNAL_SERVICE_TOKEN_ACCOUNTING_MCP must be set for production}
+      ABB_INTERNAL_SERVICE_TOKEN_DAY14_DEMO: ${ABB_INTERNAL_SERVICE_TOKEN_DAY14_DEMO:?ABB_INTERNAL_SERVICE_TOKEN_DAY14_DEMO must be set for production}
+      ABB_TENANT_ID: ${ABB_TENANT_ID:?ABB_TENANT_ID must be set for production}
+      APP_ENV: production
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set for production}
+      DEMO_RESET_ENABLED: "false"
+      ACCOUNTING_AUDIT_RETENTION_MODE: "preserve"
+      DEMO_RESET_TOKEN: ${DEMO_RESET_TOKEN:-}
+    depends_on:
+      postgres-migrate:
+        condition: service_completed_successfully
+    ports: !reset []
+    command:
+      - uvicorn
+      - app.main:app
+      - --no-access-log
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8100"
+      - --ssl-certfile
+      - /run/agentbb-tls/tls.crt
+      - --ssl-keyfile
+      - /run/agentbb-tls/tls.key
+    volumes:
+      - "${ABB_TLS_ROOT_HOST_PATH:?ABB_TLS_ROOT_HOST_PATH must be set for production}/accounting-backend.crt:/run/agentbb-tls/tls.crt:ro"
+      - "${ABB_TLS_ROOT_HOST_PATH:?ABB_TLS_ROOT_HOST_PATH must be set for production}/accounting-backend.key:/run/agentbb-tls/tls.key:ro"
+      - "${ABB_TLS_ROOT_HOST_PATH:?ABB_TLS_ROOT_HOST_PATH must be set for production}/ca.pem:/run/agentbb-tls/ca.pem:ro"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import ssl,urllib.request; c=ssl.create_default_context(cafile='/run/agentbb-tls/ca.pem'); urllib.request.urlopen('https://accounting-backend:8100/health/live', context=c)"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks:
+      - core
+      - data
+
+  accounting-mcp:
+    user: "10001:10001"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    pids_limit: 256
+    mem_limit: 256m
+    cpus: 0.50
+    init: true
+    restart: unless-stopped
+    environment:
+      ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS: ${ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS:?ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS must be set for production}
+      ACCOUNTING_BACKEND_URL: https://accounting-backend:8100
+      ABB_COLLECTOR_URL: https://collector:8400
+      ABB_DETECTION_ENGINE_URL: https://detection-engine:8700
+      ABB_INTERNAL_CA_FILE: /run/agentbb-tls/ca.pem
+      ABB_INTERNAL_SERVICE_TOKEN_ACCOUNTING_MCP: ${ABB_INTERNAL_SERVICE_TOKEN_ACCOUNTING_MCP:?ABB_INTERNAL_SERVICE_TOKEN_ACCOUNTING_MCP must be set for production}
+      ABB_INTERNAL_SERVICE_TOKEN_DEMO_FINANCE: ${ABB_INTERNAL_SERVICE_TOKEN_DEMO_FINANCE:?ABB_INTERNAL_SERVICE_TOKEN_DEMO_FINANCE must be set for production}
+      ABB_TENANT_ID: ${ABB_TENANT_ID:?ABB_TENANT_ID must be set for production}
+      APP_ENV: production
+      ABB_COLLECTOR_TOKEN: ${COLLECTOR_SHARED_TOKEN:?COLLECTOR_SHARED_TOKEN must be set for production}
+    ports: !reset []
+    command:
+      - uvicorn
+      - app.main:app
+      - --no-access-log
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8200"
+      - --ssl-certfile
+      - /run/agentbb-tls/tls.crt
+      - --ssl-keyfile
+      - /run/agentbb-tls/tls.key
+    volumes:
+      - "${ABB_TLS_ROOT_HOST_PATH:?ABB_TLS_ROOT_HOST_PATH must be set for production}/accounting-mcp.crt:/run/agentbb-tls/tls.crt:ro"
+      - "${ABB_TLS_ROOT_HOST_PATH:?ABB_TLS_ROOT_HOST_PATH must be set for production}/accounting-mcp.key:/run/agentbb-tls/tls.key:ro"
+      - "${ABB_TLS_ROOT_HOST_PATH:?ABB_TLS_ROOT_HOST_PATH must be set for production}/ca.pem:/run/agentbb-tls/ca.pem:ro"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import ssl,urllib.request; c=ssl.create_default_context(cafile='/run/agentbb-tls/ca.pem'); urllib.request.urlopen('https://accounting-mcp:8200/health/live', context=c)"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks:
+      - core
+
+  demo-finance:
+    user: "10001:10001"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    pids_limit: 256
+    mem_limit: 256m
+    cpus: 0.50
+    init: true
+    restart: unless-stopped
+    environment:
+      ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS: ${ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS:?ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS must be set for production}
+      ABB_COLLECTOR_URL: https://collector:8400
+      ACCOUNTING_MCP_URL: https://accounting-mcp:8200
+      ABB_INTERNAL_CA_FILE: /run/agentbb-tls/ca.pem
+      ABB_INTERNAL_SERVICE_TOKEN_DAY14_DEMO: ${ABB_INTERNAL_SERVICE_TOKEN_DAY14_DEMO:?ABB_INTERNAL_SERVICE_TOKEN_DAY14_DEMO must be set for production}
+      ABB_INTERNAL_SERVICE_TOKEN_DEMO_FINANCE: ${ABB_INTERNAL_SERVICE_TOKEN_DEMO_FINANCE:?ABB_INTERNAL_SERVICE_TOKEN_DEMO_FINANCE must be set for production}
+      ABB_TENANT_ID: ${ABB_TENANT_ID:?ABB_TENANT_ID must be set for production}
+      APP_ENV: production
+      ABB_COLLECTOR_TOKEN: ${COLLECTOR_SHARED_TOKEN:?COLLECTOR_SHARED_TOKEN must be set for production}
+    ports: !reset []
+    command:
+      - uvicorn
+      - app.main:app
+      - --no-access-log
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8300"
+      - --ssl-certfile
+      - /run/agentbb-tls/tls.crt
+      - --ssl-keyfile
+      - /run/agentbb-tls/tls.key
+    volumes:
+      - "${ABB_TLS_ROOT_HOST_PATH:?ABB_TLS_ROOT_HOST_PATH must be set for production}/demo-finance.crt:/run/agentbb-tls/tls.crt:ro"
+      - "${ABB_TLS_ROOT_HOST_PATH:?ABB_TLS_ROOT_HOST_PATH must be set for production}/demo-finance.key:/run/agentbb-tls/tls.key:ro"
+      - "${ABB_TLS_ROOT_HOST_PATH:?ABB_TLS_ROOT_HOST_PATH must be set for production}/ca.pem:/run/agentbb-tls/ca.pem:ro"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import ssl,urllib.request; c=ssl.create_default_context(cafile='/run/agentbb-tls/ca.pem'); urllib.request.urlopen('https://demo-finance:8300/health/live', context=c)"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks:
+      - core
+
+  swarm-engine:
+    user: "10001:10001"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    pids_limit: 256
+    mem_limit: 256m
+    cpus: 0.50
+    init: true
+    restart: unless-stopped
+    environment:
+      ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS: ${ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS:?ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS must be set for production}
+      ABB_GRAPH_BUILDER_URL: https://graph-builder:8600
+      ABB_INTERNAL_CA_FILE: /run/agentbb-tls/ca.pem
+      ABB_INTERNAL_SERVICE_TOKEN_DASHBOARD: ${ABB_INTERNAL_SERVICE_TOKEN_DASHBOARD:?ABB_INTERNAL_SERVICE_TOKEN_DASHBOARD must be set for production}
+      ABB_INTERNAL_SERVICE_TOKEN_SWARM_ENGINE: ${ABB_INTERNAL_SERVICE_TOKEN_SWARM_ENGINE:?ABB_INTERNAL_SERVICE_TOKEN_SWARM_ENGINE must be set for production}
+      ABB_TENANT_ID: ${ABB_TENANT_ID:?ABB_TENANT_ID must be set for production}
+      APP_ENV: production
+    ports: !reset []
+    command:
+      - uvicorn
+      - app.main:app
+      - --no-access-log
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8900"
+      - --ssl-certfile
+      - /run/agentbb-tls/tls.crt
+      - --ssl-keyfile
+      - /run/agentbb-tls/tls.key
+    volumes:
+      - "${ABB_TLS_ROOT_HOST_PATH:?ABB_TLS_ROOT_HOST_PATH must be set for production}/swarm-engine.crt:/run/agentbb-tls/tls.crt:ro"
+      - "${ABB_TLS_ROOT_HOST_PATH:?ABB_TLS_ROOT_HOST_PATH must be set for production}/swarm-engine.key:/run/agentbb-tls/tls.key:ro"
+      - "${ABB_TLS_ROOT_HOST_PATH:?ABB_TLS_ROOT_HOST_PATH must be set for production}/ca.pem:/run/agentbb-tls/ca.pem:ro"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import ssl,urllib.request; c=ssl.create_default_context(cafile='/run/agentbb-tls/ca.pem'); urllib.request.urlopen('https://swarm-engine:8900/health/live', context=c)"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks:
+      - core
+
+
+  prometheus:
+    user: "65534:65534"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    pids_limit: 256
+    mem_limit: 512m
+    cpus: 1.00
+    restart: unless-stopped
+    image: prom/prometheus@sha256:6976aa8a60fec930796ce5772b8d12da7a318a5daa8d40d69c5c7819a05eeed7
+    ports: !reset []
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=35d
+      - --web.config.file=/etc/prometheus/web.yml
+    volumes: !override
+      - ./infrastructure/observability/prometheus-production.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infrastructure/observability/prometheus-web-production.yml:/etc/prometheus/web.yml:ro
+      - ./infrastructure/observability/agentbb-rules.yml:/etc/prometheus/agentbb-rules.yml:ro
+      - "${ABB_TLS_ROOT_HOST_PATH:?ABB_TLS_ROOT_HOST_PATH must be set for production}/prometheus.crt:/run/agentbb-tls/tls.crt:ro"
+      - "${ABB_TLS_ROOT_HOST_PATH:?ABB_TLS_ROOT_HOST_PATH must be set for production}/prometheus.key:/run/agentbb-tls/tls.key:ro"
+      - "${ABB_TLS_ROOT_HOST_PATH:?ABB_TLS_ROOT_HOST_PATH must be set for production}/ca.pem:/run/agentbb-tls/ca.pem:ro"
+      - ./infrastructure/observability/promtool-health.yml:/etc/prometheus/promtool-health.yml:ro
+      - prometheus_data:/prometheus
+    secrets:
+      - source: prometheus_internal_service_token
+        target: prometheus_internal_service_token
+      - source: prometheus_tenant_id
+        target: prometheus_tenant_id
+    healthcheck:
+      test: ["CMD", "promtool", "check", "ready", "--url=https://prometheus:9090", "--http.config.file=/etc/prometheus/promtool-health.yml"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+    networks: !override
+      - core
+
+
+  alertmanager:
+    user: "65534:65534"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    pids_limit: 256
+    mem_limit: 256m
+    cpus: 0.25
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      - --web.config.file=/etc/alertmanager/web.yml
+    volumes: !override
+      - ./infrastructure/observability/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - ./infrastructure/observability/alertmanager-web-production.yml:/etc/alertmanager/web.yml:ro
+      - "${ABB_TLS_ROOT_HOST_PATH:?ABB_TLS_ROOT_HOST_PATH must be set for production}/alertmanager.crt:/run/agentbb-tls/tls.crt:ro"
+      - "${ABB_TLS_ROOT_HOST_PATH:?ABB_TLS_ROOT_HOST_PATH must be set for production}/alertmanager.key:/run/agentbb-tls/tls.key:ro"
+      - alertmanager_data:/alertmanager
+    ports: !reset []
+    networks: !override
+      - core
+
+  grafana:
+    user: "472:0"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    pids_limit: 256
+    mem_limit: 512m
+    cpus: 0.50
+    restart: unless-stopped
+    environment:
+      GF_PATHS_LOGS: /tmp/grafana-logs
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${ABB_GRAFANA_ADMIN_PASSWORD:?ABB_GRAFANA_ADMIN_PASSWORD must be set for production}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      ABB_GRAFANA_PROMETHEUS_URL: https://prometheus:9090
+      SSL_CERT_FILE: /run/agentbb-tls/ca.pem
+      GF_SERVER_PROTOCOL: https
+      GF_SERVER_CERT_FILE: /run/agentbb-tls/tls.crt
+      GF_SERVER_CERT_KEY: /run/agentbb-tls/tls.key
+    volumes:
+      - "${ABB_TLS_ROOT_HOST_PATH:?ABB_TLS_ROOT_HOST_PATH must be set for production}/grafana.crt:/run/agentbb-tls/tls.crt:ro"
+      - "${ABB_TLS_ROOT_HOST_PATH:?ABB_TLS_ROOT_HOST_PATH must be set for production}/grafana.key:/run/agentbb-tls/tls.key:ro"
+      - "${ABB_TLS_ROOT_HOST_PATH:?ABB_TLS_ROOT_HOST_PATH must be set for production}/ca.pem:/run/agentbb-tls/ca.pem:ro"
+    ports: !reset []
+    networks: !override
+      - core
+  ingress:
+    build:
+      context: .
+      dockerfile: infrastructure/ingress/Dockerfile
+    image: agent-black-box-ingress:latest
+    user: "101:101"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 256m
+    cpus: 0.50
+    restart: unless-stopped
+    init: true
+    depends_on:
+      collector:
+        condition: service_healthy
+      dashboard:
+        condition: service_started
+    ports:
+      - target: 8080
+        published: "80"
+        protocol: tcp
+      - target: 8443
+        published: "443"
+        protocol: tcp
+    volumes:
+      - "${ABB_TLS_ROOT_HOST_PATH:?ABB_TLS_ROOT_HOST_PATH must be set for production}/ingress.crt:/run/agentbb-tls/tls.crt:ro"
+      - "${ABB_TLS_ROOT_HOST_PATH:?ABB_TLS_ROOT_HOST_PATH must be set for production}/ingress.key:/run/agentbb-tls/tls.key:ro"
+      - "${ABB_TLS_ROOT_HOST_PATH:?ABB_TLS_ROOT_HOST_PATH must be set for production}/ca.pem:/run/agentbb-tls/ca.pem:ro"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m,uid=101,gid=101,mode=0700
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider --no-check-certificate https://127.0.0.1:8443/healthz || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+    networks:
+      - edge
+
+
+  rate-limit:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    image: agent-black-box-rate-limit:latest
+    user: "10001:10001"
+    volumes:
+      - ${ABB_TLS_ROOT_HOST_PATH}:/run/agentbb-tls:ro
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 256m
+    environment:
+      PGSSLMODE: verify-full
+      PGSSLROOTCERT: /run/agentbb-tls/ca.pem
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUNBUFFERED: "1"
+      APP_ENV: production
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB:-agent_black_box}
+      POSTGRES_USER: ${POSTGRES_USER:-agentbb}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set for production}
+      ABB_INTERNAL_SERVICE_TOKEN_COLLECTOR: ${ABB_INTERNAL_SERVICE_TOKEN_COLLECTOR:?ABB_INTERNAL_SERVICE_TOKEN_COLLECTOR must be set for production}
+      ABB_INTERNAL_SERVICE_TOKEN_DASHBOARD: ${ABB_INTERNAL_SERVICE_TOKEN_DASHBOARD:?ABB_INTERNAL_SERVICE_TOKEN_DASHBOARD must be set for production}
+      ABB_RATE_LIMIT_COLLECTOR_MAX_REQUESTS: "60"
+      ABB_RATE_LIMIT_DASHBOARD_MAX_REQUESTS: "120"
+      ABB_RATE_LIMIT_WINDOW_SECONDS: "60"
+    command:
+      - uvicorn
+      - app.rate_limit_service:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8050"
+      - --ssl-certfile
+      - /run/agentbb-tls/rate-limit.crt
+      - --ssl-keyfile
+      - /run/agentbb-tls/rate-limit.key
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import ssl,urllib.request; c=ssl.create_default_context(cafile='/run/agentbb-tls/ca.pem'); urllib.request.urlopen('https://rate-limit:8050/health',context=c,timeout=3).read()"
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - core
+      - data
+
+  dashboard:
+    user: "1000:1000"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    pids_limit: 256
+    mem_limit: 384m
+    cpus: 0.50
+    init: true
+    restart: unless-stopped
+    environment:
+      HOSTNAME: "0.0.0.0"
+      PORT: "3000"
+      APP_ENV: production
+      ABB_SHARED_RATE_LIMIT_URL: https://rate-limit:8050/v1/check
+      ABB_RATE_LIMIT_FAIL_CLOSED: "true"
+      ABB_TRUST_PROXY_HEADERS: "true"
+      ABB_INCIDENT_ENGINE_URL: https://incident-engine:8800
+      ABB_API_URL: https://api:8000
+      ABB_GRAPH_BUILDER_URL: https://graph-builder:8600
+      ABB_DETECTION_ENGINE_URL: https://detection-engine:8700
+      ABB_SWARM_ENGINE_URL: https://swarm-engine:8900
+      NODE_EXTRA_CA_CERTS: /run/agentbb-tls/ca.pem
+      ABB_INTERNAL_SERVICE_TOKEN_DASHBOARD: ${ABB_INTERNAL_SERVICE_TOKEN_DASHBOARD:?ABB_INTERNAL_SERVICE_TOKEN_DASHBOARD must be set for production}
+      ABB_TENANT_ID: ${ABB_TENANT_ID:?ABB_TENANT_ID must be set for production}
+      DASHBOARD_ALLOW_DEMO_FALLBACK: "false"
+    depends_on:
+      rate-limit:
+        condition: service_healthy
+    ports: !reset []
+    volumes:
+      - "${ABB_TLS_ROOT_HOST_PATH:?ABB_TLS_ROOT_HOST_PATH must be set for production}/ca.pem:/run/agentbb-tls/ca.pem:ro"
+    networks:
+      - edge
+      - core
+
+# P4 production network isolation
+networks:
+  edge:
+  core:
+    internal: true
+  data:
+    internal: true
+
+secrets:
+  prometheus_internal_service_token:
+    file: "${ABB_SECRET_ROOT_HOST_PATH:?ABB_SECRET_ROOT_HOST_PATH must be set for production}/prometheus_internal_service_token"
+  prometheus_tenant_id:
+    file: "${ABB_SECRET_ROOT_HOST_PATH:?ABB_SECRET_ROOT_HOST_PATH must be set for production}/prometheus_tenant_id"

@@ -1,0 +1,153 @@
+global:
+  scrape_interval: 5s
+  evaluation_interval: 15s
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets:
+            - alertmanager:9093
+
+rule_files:
+  - /etc/prometheus/agentbb-rules.yml
+
+scrape_configs:
+  - job_name: "api"
+    metrics_path: /metrics
+    scrape_interval: 5s
+    scrape_timeout: 3s
+    http_headers:
+      X-AgentBB-Service-Token:
+        values: ["service_dev_prometheus"]
+      X-AgentBB-Service-Identity:
+        values: ["prometheus"]
+      X-AgentBB-Tenant-Id:
+        values: ["tenant_dev"]
+    static_configs:
+      - targets: ["api:8000"]
+
+  - job_name: "accounting-backend"
+    metrics_path: /metrics
+    scrape_interval: 5s
+    scrape_timeout: 3s
+    http_headers:
+      X-AgentBB-Service-Token:
+        values: ["service_dev_prometheus"]
+      X-AgentBB-Service-Identity:
+        values: ["prometheus"]
+      X-AgentBB-Tenant-Id:
+        values: ["tenant_dev"]
+    static_configs:
+      - targets: ["accounting-backend:8100"]
+
+  - job_name: "accounting-mcp"
+    metrics_path: /metrics
+    scrape_interval: 5s
+    scrape_timeout: 3s
+    http_headers:
+      X-AgentBB-Service-Token:
+        values: ["service_dev_prometheus"]
+      X-AgentBB-Service-Identity:
+        values: ["prometheus"]
+      X-AgentBB-Tenant-Id:
+        values: ["tenant_dev"]
+    static_configs:
+      - targets: ["accounting-mcp:8200"]
+
+  - job_name: "demo-finance"
+    metrics_path: /metrics
+    scrape_interval: 5s
+    scrape_timeout: 3s
+    http_headers:
+      X-AgentBB-Service-Token:
+        values: ["service_dev_prometheus"]
+      X-AgentBB-Service-Identity:
+        values: ["prometheus"]
+      X-AgentBB-Tenant-Id:
+        values: ["tenant_dev"]
+    static_configs:
+      - targets: ["demo-finance:8300"]
+
+  - job_name: "collector"
+    metrics_path: /metrics
+    scrape_interval: 5s
+    scrape_timeout: 3s
+    http_headers:
+      X-AgentBB-Service-Token:
+        values: ["service_dev_prometheus"]
+      X-AgentBB-Service-Identity:
+        values: ["prometheus"]
+      X-AgentBB-Tenant-Id:
+        values: ["tenant_dev"]
+    static_configs:
+      - targets: ["collector:8400"]
+
+  - job_name: "normalizer"
+    metrics_path: /metrics
+    scrape_interval: 5s
+    scrape_timeout: 3s
+    http_headers:
+      X-AgentBB-Service-Token:
+        values: ["service_dev_prometheus"]
+      X-AgentBB-Service-Identity:
+        values: ["prometheus"]
+      X-AgentBB-Tenant-Id:
+        values: ["tenant_dev"]
+    static_configs:
+      - targets: ["normalizer:8500"]
+
+  - job_name: "graph-builder"
+    metrics_path: /metrics
+    scrape_interval: 5s
+    scrape_timeout: 3s
+    http_headers:
+      X-AgentBB-Service-Token:
+        values: ["service_dev_prometheus"]
+      X-AgentBB-Service-Identity:
+        values: ["prometheus"]
+      X-AgentBB-Tenant-Id:
+        values: ["tenant_dev"]
+    static_configs:
+      - targets: ["graph-builder:8600"]
+
+  - job_name: "detection-engine"
+    metrics_path: /metrics
+    scrape_interval: 5s
+    scrape_timeout: 3s
+    http_headers:
+      X-AgentBB-Service-Token:
+        values: ["service_dev_prometheus"]
+      X-AgentBB-Service-Identity:
+        values: ["prometheus"]
+      X-AgentBB-Tenant-Id:
+        values: ["tenant_dev"]
+    static_configs:
+      - targets: ["detection-engine:8700"]
+
+  - job_name: "incident-engine"
+    metrics_path: /metrics
+    scrape_interval: 5s
+    scrape_timeout: 3s
+    http_headers:
+      X-AgentBB-Service-Token:
+        values: ["service_dev_prometheus"]
+      X-AgentBB-Service-Identity:
+        values: ["prometheus"]
+      X-AgentBB-Tenant-Id:
+        values: ["tenant_dev"]
+    static_configs:
+      - targets: ["incident-engine:8800"]
+
+  - job_name: "swarm-engine"
+    metrics_path: /metrics
+    scrape_interval: 5s
+    scrape_timeout: 3s
+    http_headers:
+      X-AgentBB-Service-Token:
+        values: ["service_dev_prometheus"]
+      X-AgentBB-Service-Identity:
+        values: ["prometheus"]
+      X-AgentBB-Tenant-Id:
+        values: ["tenant_dev"]
+    static_configs:
+      - targets: ["swarm-engine:8900"]

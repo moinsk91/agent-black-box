@@ -1,0 +1,45 @@
+# Environment and secret files (never commit real .env* files)
+.env
+.env.*
+!.env.example
+
+# Cryptographic keys and certificates
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Databases, dumps, backups, and bundles
+*.db
+*.sqlite
+*.sqlite3
+*.dump
+*.bak
+*.backup
+*.bundle
+
+# Archives and media captures
+*.zip
+*.7z
+*.tar
+*.gz
+*.mp4
+*.webm
+
+# Logs, caches, virtualenvs, and local build/output directories
+*.log
+**/backups/
+**/evidence/
+**/vendor/
+**/node_modules/
+**/__pycache__/
+**/.pytest_cache/
+node_modules/
+.next/
+__pycache__/
+artifacts/
+backups/
+dist/
+evidence/
+tools/
+.venv*/

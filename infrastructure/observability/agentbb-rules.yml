@@ -1,0 +1,137 @@
+groups:
+  - name: agentbb-slo-recording
+    interval: 15s
+    rules:
+      - record: agentbb:http_request_rate_5m
+        expr: |
+          sum by (service) (
+            rate(agentbb_http_requests_total[5m])
+          )
+
+      - record: agentbb:http_5xx_error_ratio_5m
+        expr: |
+          (
+            sum by (service) (
+              rate(agentbb_http_requests_total{status=~"5.."}[5m])
+            )
+            or on (service)
+            (
+              0 *
+              sum by (service) (
+                rate(agentbb_http_requests_total[5m])
+              )
+            )
+          )
+          /
+          clamp_min(
+            sum by (service) (
+              rate(agentbb_http_requests_total[5m])
+            ),
+            0.000001
+          )
+
+      - record: agentbb:http_availability_ratio_5m
+        expr: |
+          1 - agentbb:http_5xx_error_ratio_5m
+
+      - record: agentbb:http_request_duration_p95_seconds_5m
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (service, le) (
+              rate(agentbb_http_request_duration_seconds_bucket[5m])
+            )
+          )
+
+  - name: agentbb-slo-objectives
+    interval: 5m
+    rules:
+      - record: agentbb:slo_http_availability_ratio_30d
+        expr: |
+          (
+            1 -
+            (
+              (
+                sum by (service) (
+                  increase(agentbb_http_requests_total{status=~"5.."}[30d])
+                )
+                or on (service)
+                (
+                  0 *
+                  sum by (service) (
+                    increase(agentbb_http_requests_total[30d])
+                  )
+                )
+              )
+              /
+              clamp_min(
+                sum by (service) (
+                  increase(agentbb_http_requests_total[30d])
+                ),
+                1
+              )
+            )
+          )
+          and on (service)
+          (
+            sum by (service) (
+              increase(agentbb_http_requests_total[30d])
+            ) > 0
+          )
+
+      - record: agentbb:slo_http_request_duration_p95_seconds_30d
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (service, le) (
+              increase(agentbb_http_request_duration_seconds_bucket[30d])
+            )
+          )
+
+      - record: agentbb:slo_target_availability_ratio_30d
+        expr: |
+          avg by (job) (
+            avg_over_time(
+              up{
+                job=~"api|accounting-backend|accounting-mcp|demo-finance|collector|normalizer|graph-builder|detection-engine|incident-engine|swarm-engine"
+              }[30d]
+            )
+          )
+
+  - name: agentbb-operational-alerts
+    interval: 15s
+    rules:
+      - alert: AgentBBServiceDown
+        expr: |
+          up{
+            job=~"api|accounting-backend|accounting-mcp|demo-finance|collector|normalizer|graph-builder|detection-engine|incident-engine|swarm-engine"
+          } == 0
+        for: 1m
+        labels:
+          severity: critical
+          component: agent-black-box
+        annotations:
+          summary: "Agent Black Box service scrape target is down"
+          description: "Prometheus cannot scrape {{ $labels.job }} for at least 1 minute."
+
+      - alert: AgentBBHigh5xxErrorRatio
+        expr: |
+          agentbb:http_5xx_error_ratio_5m > 0.05
+        for: 5m
+        labels:
+          severity: warning
+          component: agent-black-box
+        annotations:
+          summary: "Agent Black Box service 5xx ratio is above 5%"
+          description: "{{ $labels.service }} has exceeded the provisional 5% 5xx threshold for 5 minutes."
+
+      - alert: AgentBBHighP95Latency
+        expr: |
+          agentbb:http_request_duration_p95_seconds_5m > 2.5
+        for: 5m
+        labels:
+          severity: warning
+          component: agent-black-box
+        annotations:
+          summary: "Agent Black Box p95 request latency is high"
+          description: "{{ $labels.service }} p95 latency has exceeded 2.5 seconds for 5 minutes."

@@ -1,0 +1,24 @@
+{
+  "name": "agent-black-box-dashboard",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev -H 0.0.0.0 -p 3000",
+    "build": "next build",
+    "start": "next start -H 0.0.0.0 -p 3000",
+    "verify:fixture": "node scripts/verify-dashboard-fixture.mjs"
+  },
+  "dependencies": {
+    "@xyflow/react": "12.3.6",
+    "next": "16.3.8",
+    "react": "19.2.0",
+    "react-dom": "19.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.10.5",
+    "@types/react": "19.2.2",
+    "@types/react-dom": "19.2.2",
+    "typescript": "5.7.2"
+  },
+  "license": "Apache-2.0"
+}
