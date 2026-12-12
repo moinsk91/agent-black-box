@@ -1,0 +1,58 @@
+name: Clean-host validation
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  clean-install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      COMPOSE_PROJECT_NAME: abb-ci
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate local configuration
+        run: |
+          cp .env.example .env
+          python3 scripts/preflight_config.py --env-file .env.example
+          docker compose config -q
+      - name: Build and start clean stack
+        run: docker compose up --build -d --wait --wait-timeout 300
+      - name: Service regression tests
+        run: |
+          for service in api collector normalizer graph-builder detection-engine incident-engine swarm-engine accounting-backend accounting-mcp demo-finance; do
+            docker compose run --rm --no-deps "$service" pytest -q
+          done
+      - name: Synthetic invoice acceptance
+        run: python3 scripts/day14_demo.py
+      - name: Dashboard fixture check
+        working-directory: apps/dashboard
+        run: node scripts/verify-dashboard-fixture.mjs
+      - name: Diagnostics
+        if: failure()
+        run: docker compose ps -a
+      - name: Cleanup isolated CI stack
+        if: always()
+        run: docker compose down -v --remove-orphans
+  secret-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Scan tracked source with default and project rules
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" zricethezav/gitleaks:v8.24.3 dir /repo --redact --config /repo/.gitleaks.toml
+          scan_dir=$(mktemp -d)
+          git archive HEAD | tar -x -C "$scan_dir"
+          rm -f "$scan_dir/.gitleaks.toml"
+          docker run --rm -v "$scan_dir:/repo:ro" zricethezav/gitleaks:v8.24.3 dir /repo --redact
