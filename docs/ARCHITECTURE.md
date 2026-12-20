@@ -1,8 +1,8 @@
-# Agent Black Box — System Architecture
+# Agent Black Box (ABBX AI) — System Architecture
 
 ## 1. Design Philosophy
 
-Agent Black Box is a **causal flight recorder** for autonomous AI agents. Rather than relying solely on opaque log lines or unverified LLM summaries, it records structured security events, projects causal and authority relationships into a graph database, evaluates deterministic detection rules, and preserves strict honesty about what was directly observed versus independently corroborated.
+Agent Black Box (ABBX AI) is an open-source **causal flight recorder** for autonomous AI agents. Rather than relying solely on opaque log lines or unverified LLM summaries, it records structured security events, projects causal and authority relationships into a graph database, evaluates deterministic detection rules, and preserves strict honesty about what was directly observed versus independently corroborated. It is **observation-only by default** and does not guarantee threat prevention or autonomous containment.
 
 Core invariants:
 1. **Canonical Event Schema (`packages/schemas`):** Every ingested event is normalized into a versioned `SecurityEvent` carrying `event_id`, `run_id`, `timestamp`, actor/agent lineage, tool/resource target, `AuthorityContext`, and `Evidence` metadata.

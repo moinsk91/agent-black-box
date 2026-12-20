@@ -1,10 +1,12 @@
-# Security Policy
+# Security Policy — Agent Black Box (ABBX AI)
 
-## Supported Scope
+## Supported Scope & Release Boundaries
 
-Agent Black Box is designed for **self-hosted, local-first security observability and causal incident investigation** for autonomous AI agents.
+Agent Black Box (ABBX AI) `v1.0.0` is an open-source, **self-hosted, local-first security forensics and causal observability platform** for autonomous AI agents.
 
-All services in `docker-compose.yml` bind exclusively to `127.0.0.1` by default.
+- **Stable Open-Source Release vs. Production Guarantees:** `v1.0.0` is a stable open-source software release. It does **not** claim enterprise security certification, guaranteed threat prevention, or autonomous containment.
+- **Observation-Only Default:** Automatic containment/blocking is disabled by default (`ABB_CONTAINMENT_DEFAULT_MODE=observe`, `MCP_CONTAINMENT_MODE=disabled`).
+- **Local-Only Default Bindings:** All services in `docker-compose.yml` bind exclusively to `127.0.0.1` by default.
 
 ## Reporting a Vulnerability
 

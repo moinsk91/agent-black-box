@@ -1,12 +1,15 @@
-# Agent Black Box
+# Agent Black Box (ABBX AI)
 
-**Security-grade causal flight recorder and investigation platform for autonomous AI agents.**
+**Open-source AI agent security forensics, causal observability, MCP tool action monitoring, and multi-agent incident investigation.**
 
-Licensed under the [Apache License 2.0](LICENSE).
+Licensed under the [Apache License 2.0](LICENSE) · Official Website: [https://abbxai.com](https://abbxai.com) · Releases: [`v1.0.0`](https://github.com/moinsk91/agent-black-box/releases/tag/v1.0.0)
 
-Agent Black Box records structured security telemetry across multi-agent delegations, MCP tool calls, external untrusted inputs, and backend state changes—then projects them into a **Neo4j causal & authority graph**, runs deterministic **security detections**, correlates **incidents**, and renders an interactive **Next.js investigation console**.
+Agent Black Box records structured security telemetry across multi-agent delegations, Model Context Protocol (MCP) tool calls, external untrusted inputs, and backend state changes—then projects them into a **Neo4j causal & authority graph**, runs deterministic **security detections**, correlates **incidents**, and renders an interactive **Next.js investigation console**.
 
-> **Release Status (`v1.0.0-rc1`):** First open-source release candidate under the **Apache License 2.0**. Default mode is **observation-only** (`ABB_CONTAINMENT_DEFAULT_MODE=observe`, `MCP_CONTAINMENT_MODE=disabled`). It does **not** guarantee threat prevention or autonomous containment.
+> **Important Release Disclosures (`v1.0.0` Stable Open-Source Release):**
+> - **Stable Open-Source Release vs. Production-Readiness:** `v1.0.0` is a stable, reproducible open-source software release for self-hosted evaluation, research, and local/controlled deployments. It does **not** carry enterprise certifications or production-readiness guarantees for multi-tenant or internet-exposed environments without additional operational hardening (see [SECURITY.md](SECURITY.md)).
+> - **Observation-Only Default:** Default mode is strictly **observation-only** (`ABB_CONTAINMENT_DEFAULT_MODE=observe`, `MCP_CONTAINMENT_MODE=disabled`). Agent Black Box does **not** guarantee threat prevention, real-time blocking, or autonomous containment.
+> - **Synthetic Demonstrations:** All bundled walkthroughs, screenshots, and acceptance demos (`Invoice 7281` and `run_swarm_demo_001`) use **synthetic demonstration data**, not real customer incidents.
 
 ---
 
@@ -14,7 +17,7 @@ Agent Black Box records structured security telemetry across multi-agent delegat
 
 The media below comes from a real Agent Black Box V1 dashboard screenshot showing **synthetic demonstration data** (`docs/media/`). The detail views are crops of that same synthetic investigation screen.
 
-![Agent Black Box synthetic investigation overview](docs/media/abb-overview-synthetic.jpg)
+![Agent Black Box (ABBX AI) synthetic investigation overview](docs/media/abb-overview-synthetic.jpg)
 
 | Causal graph detail | Incident investigation detail |
 | --- | --- |
@@ -56,9 +59,20 @@ For full component details, canonical event schemas, evidence integrity tiers, a
 
 ---
 
+## Verification Summary (CI vs. Local Validation)
+
+Agent Black Box distinguishes independently executed GitHub Actions CI checks from historical local staged test runs:
+
+| Verification Layer | Scope | Recorded Result |
+| :--- | :--- | :--- |
+| **GitHub Actions CI (`Clean-host validation`)** | Fresh-host Docker Compose build & startup (`docker compose up --build`), live synthetic `Invoice 7281` acceptance (`14/14`), service unit test suites (`196` tests), dashboard fixture (`8/8`), Next.js production build, and Gitleaks scans (config + default rules) | **PASS** (independently executed on clean `ubuntu-latest` runners) |
+| **Historical Local Staged Validation (`v1.0.0-rc1`)** | Extended local Python test suites (`325` tests across core security, auth, Cloudflare Access JWT verifier, SQLite backup, preflight/secrets, swarm demo, dashboard structure, and all 10 service/app suites) | **325 PASS** (local staged validation prior to `v1.0.0-rc1`) |
+
+---
+
 ## Implemented Capabilities vs. Future Roadmap
 
-### Implemented Today
+### Implemented Today (`v1.0.0`)
 - **Canonical Security Telemetry (`packages/schemas`, `packages/source_events`):** Durable SQLite-spooled collector (`:8400`) and normalizer (`:8500`) producing canonical `SecurityEvent` records stored in PostgreSQL (`:8000`).
 - **OpenTelemetry / OpenInference Adapter (Opt-In):** Pre-spool attribute sanitizer (`packages/source_events/otel_sanitizer.py`) and reusable `packages.agent_telemetry` helper (`AgentRunTracer`) that reject raw prompt/secret smuggling while mapping spans to canonical events (`ABB_COLLECTOR_ENABLE_OTEL_INGEST=true`, `ABB_NORMALIZER_ENABLE_OTEL_INGEST=true`).
 - **Causal & Authority Graph Projection (`services/graph-builder`, Neo4j):** Deterministic projection of `Task`, `Input`, `Agent`, `Tool`, `Identity`, `AuthorityGrant`, `Capability`, `ResourceScope`, and `Resource` nodes and edges.
@@ -67,15 +81,28 @@ For full component details, canonical event schemas, evidence integrity tiers, a
 - **Swarm Risk Assessment (`services/swarm-engine`):** Graph-based multi-agent delegation and authority-path risk analysis.
 - **Investigation Console (`apps/dashboard`):** Dark-mode Next.js 16 + React Flow (`@xyflow/react`) console with layered causal graph layout, authority graph view, timeline-to-graph highlighting, run discovery, and honest evidence-provenance badges.
 - **Synthetic Reference Demos:**
-  1. **Invoice 7281 MCP Demo** (`apps/demo-finance`, `services/accounting-mcp`, `services/accounting-backend`, `scripts/day14_demo.py`) — end-to-end corroborated destructive delete with hash-chained backend audit.
+  1. **Invoice 7281 MCP Demo** (`apps/demo-finance`, `services/accounting-mcp`, `services/accounting-backend`, `scripts/day14_demo.py`) — end-to-end corroborated destructive delete with hash-chained backend audit (`14/14` acceptance checks).
   2. **Multi-Agent Swarm OTel Demo** (`examples/swarm_demo/`, `docs/demo/swarm-demo/`) — 18-event, 5-detection (`PROVISIONAL_UNVERIFIED`), 1-incident (`CRITICAL` / `PARTIAL`), 15-node / 21-edge causal graph scenario (`run_swarm_demo_001`).
 - **Security Hardening Primitives:** Per-service `X-AgentBB-Service-Token` middleware, collector `X-AgentBB-Collector-Token`, fail-closed Nginx ingress overlay (`docker-compose.production.yml`), optional Cloudflare Access RS256 JWT verifier (`packages/cloudflare_access.py`), Gitleaks guardrail (`.gitleaks.toml`), and PostgreSQL/SQLite backup utilities.
 
 ### Future Roadmap (Not Yet Implemented)
 - Built-in multi-tenant RBAC, tenant-scoped query isolation, and native browser SSO/OIDC login UI.
-- Automated enforcement/containment policies enabled by default (current release is **observation-only by default**).
+- Optional opt-in runtime guardrails and human-in-the-loop approval policies (current release is **observation-only by default**).
 - Distributed message broker ingestion (Kafka/NATS) and horizontal multi-node clustering.
-- Cloud KMS / external secrets-manager native integrations.
+- Native Cloud KMS / external secrets-manager integrations.
+
+---
+
+## Version Compatibility
+
+| Component | Supported / Validated Version |
+| :--- | :--- |
+| **Docker Engine & Compose** | Docker Engine 24+ with Docker Compose v2 |
+| **Python Runtime** | Python 3.12+ (container base: `python:3.12-alpine`) |
+| **Node.js / Dashboard** | Node.js 22+ (`next@16.3.8`, `react@19.2.0`, `@xyflow/react@12.3.6`) |
+| **PostgreSQL** | PostgreSQL 16 (`postgres:16-alpine`) |
+| **Neo4j** | Neo4j 5 Community Edition (pinned digest in `docker-compose.yml`) |
+| **Observability (Optional)** | Prometheus, Alertmanager `v0.28.1`, Grafana `11.6.0` |
 
 ---
 
@@ -87,7 +114,7 @@ All services in `docker-compose.yml` bind exclusively to `127.0.0.1`.
 # 1. Create your local .env from the safe placeholder template
 cp .env.example .env
 
-# 2. Start the core stack (or full stack with Prometheus/Grafana)
+# 2. Start the stack
 docker compose up --build -d
 
 # 3. Open the Investigation Dashboard
@@ -107,13 +134,10 @@ See [docs/INSTALLATION_AND_TROUBLESHOOTING.md](docs/INSTALLATION_AND_TROUBLESHOO
 
 ---
 
-## Security & Privacy
+## Security, Contributing & License
 
 - **Observation-Only Default:** Automatic blocking is disabled by default (`ABB_CONTAINMENT_DEFAULT_MODE=observe`, `MCP_CONTAINMENT_MODE=disabled`).
 - **Local-Only Bindings:** Never expose port `3000` directly to the internet; `apps/dashboard` does not include built-in user authentication.
 - **Vulnerability Reporting:** See [SECURITY.md](SECURITY.md).
-
-## Contributing & License
-
-- Contributions are welcome under the Apache License 2.0 — see [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
-- See [LICENSE](LICENSE) and [NOTICE](NOTICE) for full license and third-party attribution details.
+- **Contributing:** See [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+- **License & Third-Party Notices:** [LICENSE](LICENSE) (Apache License 2.0) and [NOTICE](NOTICE).

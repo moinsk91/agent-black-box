@@ -1,8 +1,16 @@
 # Changelog
 
-All notable public changes to **Agent Black Box** will be documented in this file.
+All notable public changes to **Agent Black Box (ABBX AI)** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [1.0.0] — 2026-12-20 (First Stable Open-Source Release)
+
+### Changed & Verified
+- **Independent Clean-Host CI Validation (`Clean-host validation`):** Verified fresh-host `docker compose up --build` installation on clean GitHub Actions `ubuntu-latest` runners, live synthetic `Invoice 7281` acceptance (`14/14` PASS), independently executed service test suites (`196` PASS), dashboard fixture verification (`8/8` PASS), Next.js production build (PASS), and both Gitleaks scans (PASS).
+- **Community & Governance Templates:** Added GitHub issue templates (`.github/ISSUE_TEMPLATE/bug_report.md`, `.github/ISSUE_TEMPLATE/feature_request.md`) and pull request template (`.github/PULL_REQUEST_TEMPLATE.md`).
+- **Stable Release Documentation:** Updated `README.md`, `docs/INSTALLATION_AND_TROUBLESHOOTING.md`, `docs/ARCHITECTURE.md`, `SECURITY.md`, and `CONTRIBUTING.md` with consistent `Agent Black Box (ABBX AI)` branding, version compatibility matrix, clear CI vs. local validation distinctions, and observation-only / synthetic-demo disclosures.
+- **Canonical SPDX License Detection:** Normalized root `LICENSE` to verbatim Apache License 2.0 text so GitHub SPDX detection reports `Apache-2.0`.
 
 ## [1.0.0-rc1] — 2026-12-12 (Initial Apache-2.0 Open-Source Release Candidate)
 

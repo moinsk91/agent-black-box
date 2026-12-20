@@ -1,6 +1,8 @@
-# Contributing to Agent Black Box
+# Contributing to Agent Black Box (ABBX AI)
 
-Thank you for your interest in contributing to **Agent Black Box**!
+Thank you for your interest in contributing to **Agent Black Box (ABBX AI)**!
+
+Please use the repository's [issue templates](.github/ISSUE_TEMPLATE/) for bug reports and feature requests, and follow the [pull request template](.github/PULL_REQUEST_TEMPLATE.md) when opening PRs. Every pull request is automatically checked by GitHub Actions CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)).
 
 ## License
 

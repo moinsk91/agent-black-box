@@ -1,10 +1,13 @@
-# Installation, Demos, and Troubleshooting Guide
+# Agent Black Box (ABBX AI) — Installation, Demos, and Troubleshooting Guide
 
-## 1. Prerequisites
+> **Scope Note (`v1.0.0`):** Default bindings are strictly local (`127.0.0.1`), default containment mode is **observation-only**, and bundled demos (`Invoice 7281` and `run_swarm_demo_001`) use **synthetic demonstration data**.
 
-- **Docker Engine** (24+) and **Docker Compose v2** (`docker compose version`)
-- **Python 3.12+** (for running local demo scripts, preflight checks, and unit tests)
-- **Node.js 22+** (optional; only needed if building/developing `apps/dashboard` outside Docker)
+## 1. Prerequisites & Version Compatibility
+
+- **Docker Engine** 24+ and **Docker Compose v2** (`docker compose version`)
+- **Python 3.12+** (container runtime: `python:3.12-alpine`; used for local demo scripts, preflight checks, and unit tests)
+- **Node.js 22+** (optional; only needed if building/developing `apps/dashboard` outside Docker — `next@16.3.8`, `react@19.2.0`)
+- **Databases (managed via Docker Compose):** PostgreSQL 16 (`postgres:16-alpine`) and Neo4j 5 Community Edition (digest-pinned)
 - **Recommended resources:** 4+ GB free RAM for the core 10-service stack (`postgres`, `neo4j`, `api`, `graph-builder`, `detection-engine`, `incident-engine`, `normalizer`, `collector`, `swarm-engine`, `dashboard`).
 
 ---
