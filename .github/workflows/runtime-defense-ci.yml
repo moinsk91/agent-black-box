@@ -1,0 +1,55 @@
+name: Runtime Defense Foundation Validation
+
+on:
+  push:
+    branches:
+      - feature/runtime-defense-foundation
+  pull_request:
+    branches:
+      - feature/runtime-defense-foundation
+    paths:
+      - "packages/runtime_defense/**"
+      - "tests/test_runtime_defense_simulation.py"
+      - "docs/architecture/PHASE4_*.md"
+      - ".github/workflows/runtime-defense-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  runtime-defense-tests:
+    name: Shadow Simulation & Security Tests (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install minimal test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "pydantic>=2.7,<3.0" "pytest>=8.0,<9.0"
+      - name: Run 15-scenario runtime defense shadow simulation suite
+        run: |
+          PYTHONPATH=. pytest -v tests/test_runtime_defense_simulation.py
+
+  secret-scan:
+    name: Gitleaks Secret Scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Scan tracked source with project and default rules
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" zricethezav/gitleaks:v8.24.3 dir /repo --redact --config /repo/.gitleaks.toml
+          scan_dir=$(mktemp -d)
+          git archive HEAD | tar -x -C "$scan_dir"
+          rm -f "$scan_dir/.gitleaks.toml"
+          docker run --rm -v "$scan_dir:/repo:ro" zricethezav/gitleaks:v8.24.3 dir /repo --redact
