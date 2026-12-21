@@ -11,7 +11,6 @@ from typing import Any
 
 import httpx
 import pytest
-from tests.conftest import build_synthetic_swarm_dashboard_payload
 
 from abbx_cli.auth import resolve_auth_credentials
 from abbx_cli.client import AbbxClient
@@ -23,6 +22,7 @@ from abbx_cli.errors import (
     AbbxError,
 )
 from abbx_cli.output import OutputContext, OutputFormat
+from tests.conftest import build_synthetic_swarm_dashboard_payload
 
 
 def test_client_rejects_demo_fixture_fallback_when_live_backend_fails() -> None:
