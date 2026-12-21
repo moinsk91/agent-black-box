@@ -4,6 +4,22 @@ All notable public changes to **Agent Black Box (ABBX AI)** are documented in th
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.1.0-rc1] — 2026-12-21 (Platform Integration & Operator API v1 Release Candidate)
+
+### Added
+- **Dedicated Read-Only Operator API (`/operator/v1/*`):**
+  - Added `apps/api/app/operator_auth.py` and `apps/api/app/operator_api.py` providing versioned, rate-limited, OpenAPI-documented read-only endpoints for `capabilities`, `health`, `runs`, `agents`, `events`, `detections`, `incidents`, `causal-graph`, `authority-graph`, `swarm`, and `provenance`.
+  - Added least-privilege operator authentication (`ABB_OPERATOR_READ_TOKEN` and optional scoped `ABB_OPERATOR_SCOPED_TOKENS_JSON`) via `X-ABBX-Operator-Token` or `Bearer` auth, explicitly rejecting internal microservice transport credentials (`service_dev_*`, `X-AgentBB-Service-Token`).
+  - Added strictly `GET`-only internal transport identity `"api-operator"` in `packages/internal_auth.py` and read-only Next.js gateway proxy `apps/dashboard/app/operator/v1/[...slug]/route.ts` so internal microservices remain unexposed.
+  - Removed the 200-event run/event discovery limitation via deterministic keyset pagination (`(timestamp DESC, id DESC)`) and HMAC-SHA256 integrity-checked opaque cursors across PostgreSQL (`apps/api/app/event_store.py`), `detection-engine`, and `incident-engine`.
+- **ABBX CLI (`abbx-cli` v0.2.0):**
+  - Added cross-platform Python 3.11+ terminal client under `apps/cli` (`abbx` / `python -m abbx_cli`) with 20 read-only commands including `provenance inspect`, `investigate`, `trace`, `swarm inspect`, bounded `events/incidents watch`, and `export incident/run` with `MANIFEST.sha256` verification.
+  - Added automatic `/operator/v1/capabilities` discovery with transparent backward-compatible fallback to `v1.0.0` `/api/dashboard` and `ABBX_OPERATOR_TOKEN` authentication.
+- **Auditable Linux & WSL CLI Installers:**
+  - Added user-space, root-free `scripts/install-cli.sh` and `scripts/uninstall-cli.sh` (`pipx` + isolated `venv` fallback, zero automatic `sudo`, zero silent shell-profile edits).
+- **Interactive Architecture Documentation & Live CLI CI:**
+  - Added nine native GitHub Mermaid diagrams across `README.md` and `docs/ARCHITECTURE.md` and extended `.github/workflows/ci.yml` + `.github/workflows/cli-ci.yml` with live backend CLI integration and multi-OS (`ubuntu-latest`, `windows-latest`, `macos-latest`) validation.
+
 ## [1.0.0] — 2026-12-20 (First Stable Open-Source Release)
 
 ### Changed & Verified

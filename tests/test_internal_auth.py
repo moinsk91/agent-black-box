@@ -225,12 +225,18 @@ def test_p3_internal_request_headers_bind_identity_and_tenant(monkeypatch):
 
 
 def test_p3_caller_policy_is_least_privilege():
-    from packages.internal_auth import get_allowed_internal_callers
+    from packages.internal_auth import get_allowed_internal_callers, get_internal_route_policy
 
     assert get_allowed_internal_callers("normalizer") == frozenset({"collector"})
-    assert get_allowed_internal_callers("swarm-engine") == frozenset({"dashboard"})
+    assert get_allowed_internal_callers("swarm-engine") == frozenset({"dashboard", "api-operator"})
     assert get_allowed_internal_callers("accounting-mcp") == frozenset({"demo-finance"})
     assert get_allowed_internal_callers("demo-finance") == frozenset({"day14-demo"})
+
+    # Verify api-operator never receives POST or DELETE authorization on any internal service
+    for svc_name in ("api", "normalizer", "graph-builder", "detection-engine", "incident-engine", "swarm-engine", "accounting-backend", "accounting-mcp", "demo-finance"):
+        for method, _pattern, callers in get_internal_route_policy(svc_name):
+            if "api-operator" in callers:
+                assert method == "GET", f"api-operator must be strictly read-only, found {method} on {svc_name}"
 
 
 def test_p3_core_fanout_and_readers_are_explicitly_scoped():
@@ -246,6 +252,7 @@ def test_p3_core_fanout_and_readers_are_explicitly_scoped():
         "swarm-engine",
         "dashboard",
         "day14-demo",
+        "api-operator",
     })
 
     assert get_allowed_internal_callers("detection-engine") == frozenset({
@@ -254,12 +261,14 @@ def test_p3_core_fanout_and_readers_are_explicitly_scoped():
         "accounting-mcp",
         "dashboard",
         "day14-demo",
+        "api-operator",
     })
 
     assert get_allowed_internal_callers("incident-engine") == frozenset({
         "normalizer",
         "dashboard",
         "day14-demo",
+        "api-operator",
     })
 
 

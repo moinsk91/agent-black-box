@@ -26,15 +26,18 @@ _KNOWN_DEV_DEFAULTS: set[str] = {
     "service_dev_detection_engine",
     "service_dev_incident_engine",
     "service_dev_swarm_engine",
+    "service_dev_api_operator",
+    "operator_dev_readonly",
     "test-token",
     "collector_dev",
     "demo_reset_dev",
     "agentbb-dev-grafana",
 }
 
-_DEV_PREFIXES: tuple[str, ...] = ("service_dev_",)
+_DEV_PREFIXES: tuple[str, ...] = ("service_dev_", "operator_dev_")
 _MIN_SECRET_LENGTH = 24
 _EXTRA_SECRET_KEYS: tuple[str, ...] = (
+    "ABB_OPERATOR_READ_TOKEN",
     "ABB_GRAFANA_ADMIN_PASSWORD",
     "DEMO_RESET_TOKEN",
     "COLLECTOR_SHARED_TOKEN",

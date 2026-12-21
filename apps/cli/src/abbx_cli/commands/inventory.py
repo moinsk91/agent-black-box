@@ -39,13 +39,85 @@ def _paginate(items: Sequence[dict[str, Any]], *, limit: int, offset: int) -> li
     return list(items[offset : offset + limit])
 
 
+def _require_operator_for_v11_flags(
+    client: AbbxClient,
+    *,
+    cursor: str | None = None,
+    all_pages: bool = False,
+    agent_id: str | None = None,
+    since: str | None = None,
+    until: str | None = None,
+    event_type: str | None = None,
+    rule_id: str | None = None,
+    status: str | None = None,
+) -> None:
+    if any([cursor, all_pages, agent_id, since, until, event_type, rule_id, status]):
+        client.require_operator_api("Cursor pagination and server-side historical filters")
+
+
 def execute_runs_list(
     out: OutputContext,
     client: AbbxClient,
     *,
+    agent_id: str | None = None,
+    since: str | None = None,
+    until: str | None = None,
+    cursor: str | None = None,
+    all_pages: bool = False,
     limit: int = 50,
     offset: int = 0,
 ) -> list[dict[str, Any]]:
+    if client.supports_operator_api():
+        items, page_meta = client.list_operator_runs(
+            agent_id=agent_id,
+            since=since,
+            until=until,
+            cursor=cursor,
+            limit=limit,
+            all_pages=all_pages,
+        )
+        page = items[offset:] if offset > 0 else items
+
+        def _build_op_table() -> Table:
+            tbl = Table(title=f"Discovered Agent Runs ({len(page)} returned via /operator/v1/runs)")
+            tbl.add_column("Run ID", style="cyan")
+            tbl.add_column("Events", justify="right")
+            tbl.add_column("First Seen")
+            tbl.add_column("Last Seen")
+            tbl.add_column("Agents")
+            tbl.add_column("Target Resources")
+            for row in page:
+                tbl.add_row(
+                    safe_rich_cell(row.get("run_id")),
+                    str(row.get("event_count", 0)),
+                    safe_rich_cell(format_timestamp(row.get("first_seen"))),
+                    safe_rich_cell(format_timestamp(row.get("last_seen"))),
+                    safe_rich_cell(", ".join(str(x) for x in (row.get("agent_ids") or [])) or "-"),
+                    safe_rich_cell(", ".join(str(x) for x in (row.get("resource_ids") or [])) or "-"),
+                )
+            return tbl
+
+        out.emit_records(
+            records=page,
+            csv_columns=["run_id", "event_count", "first_seen", "last_seen", "agent_ids", "resource_ids"],
+            table_builder=_build_op_table,
+            envelope={
+                "items": page,
+                "count": len(page),
+                "page": page_meta,
+                "api_contract": "operator.v1",
+            },
+        )
+        return page
+
+    _require_operator_for_v11_flags(
+        client,
+        cursor=cursor,
+        all_pages=all_pages,
+        agent_id=agent_id,
+        since=since,
+        until=until,
+    )
     runs, notice, _initial = client.discover_runs()
     normalized = [
         {
@@ -96,9 +168,81 @@ def execute_agents_list(
     client: AbbxClient,
     *,
     run_id: str | None = None,
+    since: str | None = None,
+    until: str | None = None,
+    cursor: str | None = None,
+    all_pages: bool = False,
     limit: int = 50,
     offset: int = 0,
 ) -> list[dict[str, Any]]:
+    if client.supports_operator_api():
+        items, page_meta = client.list_operator_agents(
+            run_id=run_id,
+            since=since,
+            until=until,
+            cursor=cursor,
+            limit=limit,
+            all_pages=all_pages,
+        )
+        normalized = [
+            {
+                "agent_key": f"agent:{row.get('agent_id')}",
+                "agent_id": row.get("agent_id"),
+                "display_name": row.get("agent_id"),
+                "agent_definition_id": row.get("agent_definition_id"),
+                "event_count": row.get("event_count", 0),
+                "run_count": row.get("run_count", 0),
+                "observed_in_runs": list(row.get("observed_in_runs") or []),
+                "parent_agent_ids": list(row.get("parent_agent_ids") or []),
+                "first_seen": row.get("first_seen"),
+                "last_seen": row.get("last_seen"),
+                "derivation": "operator_v1_telemetry",
+            }
+            for row in items
+        ]
+        page = normalized[offset:] if offset > 0 else normalized
+
+        def _build_op_agents_table() -> Table:
+            tbl = Table(title=f"Observed Agents ({len(page)} returned via /operator/v1/agents)")
+            tbl.add_column("Agent ID", style="cyan")
+            tbl.add_column("Definition")
+            tbl.add_column("Events", justify="right")
+            tbl.add_column("Runs", justify="right")
+            tbl.add_column("Last Seen")
+            tbl.add_column("Observed Runs")
+            for row in page:
+                tbl.add_row(
+                    safe_rich_cell(row["agent_id"]),
+                    safe_rich_cell(row["agent_definition_id"] or "-"),
+                    str(row["event_count"]),
+                    str(row["run_count"]),
+                    safe_rich_cell(format_timestamp(row["last_seen"])),
+                    safe_rich_cell(", ".join(str(x) for x in row["observed_in_runs"])),
+                )
+            return tbl
+
+        out.emit_records(
+            records=page,
+            csv_columns=[
+                "agent_id",
+                "agent_definition_id",
+                "event_count",
+                "run_count",
+                "first_seen",
+                "last_seen",
+                "observed_in_runs",
+            ],
+            table_builder=_build_op_agents_table,
+            envelope={
+                "items": page,
+                "count": len(page),
+                "page": page_meta,
+                "api_contract": "operator.v1",
+            },
+        )
+        return page
+
+    _require_operator_for_v11_flags(client, cursor=cursor, all_pages=all_pages, since=since, until=until)
     payloads = client.iter_target_run_payloads(run_id=run_id)
     by_agent: dict[str, dict[str, Any]] = {}
 
@@ -108,7 +252,7 @@ def execute_agents_list(
         nodes = graph.get("nodes") if isinstance(graph, Mapping) else []
         if isinstance(nodes, list):
             for node in nodes:
-                if not isinstance(node, Mapping) or node.get("node_type") != "Agent":
+                if not isinstance(node, Mapping) or node.get("node_type") not in {"Agent", "AgentInstance"}:
                     continue
                 key = str(node.get("key") or "")
                 display = str(node.get("display_name") or key)
@@ -152,8 +296,8 @@ def execute_agents_list(
     all_agents = sorted(by_agent.values(), key=lambda a: str(a["agent_key"]))
     page = _paginate(all_agents, limit=limit, offset=offset)
     out.emit_notice(
-        "Capability note: Agent Black Box v1.0.0 derives agents from observed causal graphs "
-        "and timelines (no standalone /v1/agents registry endpoint)."
+        "Capability note: Connected gateway is v1.0.0; deriving agents from observed causal graphs "
+        "and timelines via /api/dashboard."
     )
 
     def _build_table() -> Table:
@@ -229,15 +373,50 @@ def execute_events_list(
     client: AbbxClient,
     *,
     run_id: str | None = None,
+    agent_id: str | None = None,
+    event_type: str | None = None,
+    since: str | None = None,
+    until: str | None = None,
+    cursor: str | None = None,
+    all_pages: bool = False,
     limit: int = 100,
     offset: int = 0,
 ) -> list[dict[str, Any]]:
-    payloads = client.iter_target_run_payloads(run_id=run_id)
-    all_events = collect_timeline_events(payloads)
-    page = _paginate(all_events, limit=limit, offset=offset)
+    if client.supports_operator_api():
+        items, page_meta = client.list_operator_events(
+            run_id=run_id,
+            agent_id=agent_id,
+            event_type=event_type,
+            since=since,
+            until=until,
+            cursor=cursor,
+            limit=limit,
+            all_pages=all_pages,
+        )
+        page = items[offset:] if offset > 0 else items
+        envelope: dict[str, Any] = {
+            "items": page,
+            "count": len(page),
+            "page": page_meta,
+            "api_contract": "operator.v1",
+        }
+    else:
+        _require_operator_for_v11_flags(
+            client,
+            cursor=cursor,
+            all_pages=all_pages,
+            agent_id=agent_id,
+            event_type=event_type,
+            since=since,
+            until=until,
+        )
+        payloads = client.iter_target_run_payloads(run_id=run_id)
+        all_events = collect_timeline_events(payloads)
+        page = _paginate(all_events, limit=limit, offset=offset)
+        envelope = {"items": page, "count": len(page), "total": len(all_events), "offset": offset, "limit": limit}
 
     def _build_table() -> Table:
-        tbl = Table(title=f"Observed Security Events ({len(page)} of {len(all_events)})")
+        tbl = Table(title=f"Observed Security Events ({len(page)} returned)")
         tbl.add_column("Timestamp")
         tbl.add_column("Event ID", style="cyan")
         tbl.add_column("Run ID")
@@ -274,7 +453,7 @@ def execute_events_list(
             "summary",
         ],
         table_builder=_build_table,
-        envelope={"items": page, "count": len(page), "total": len(all_events), "offset": offset, "limit": limit},
+        envelope=envelope,
     )
     return page
 
@@ -287,6 +466,23 @@ def execute_events_get(
     run_id: str | None = None,
 ) -> dict[str, Any]:
     target_id = validate_identifier(event_id, field_name="event_id")
+    if client.supports_operator_api():
+        record = client.get_operator_event(target_id)
+        if run_id and record.get("run_id") != validate_identifier(run_id, field_name="run_id"):
+            raise AbbxError(
+                code="event_not_found",
+                message=f"Event {target_id!r} does not belong to run {run_id!r}.",
+                exit_code=EXIT_NOT_FOUND,
+            )
+        display_rec = {k: v for k, v in record.items() if k != "canonical_event"}
+        out.emit_records(
+            records=[display_rec],
+            csv_columns=list(display_rec.keys()),
+            table_builder=lambda rec=display_rec: _key_value_table(f"Security Event: {target_id}", rec),
+            envelope=record,
+        )
+        return record
+
     payloads = client.iter_target_run_payloads(run_id=run_id)
     for ev in collect_timeline_events(payloads):
         if ev["event_id"] == target_id:
@@ -294,8 +490,7 @@ def execute_events_get(
                 **ev,
                 "contract_source": "/api/dashboard (incident.timeline projection)",
                 "raw_store_note": (
-                    "Direct GET /v1/events/{event_id} on :8000 is restricted to internal service identity "
-                    "'dashboard' in v1.0.0; returning verified dashboard timeline projection."
+                    "Connected to v1.0.0 legacy gateway; returning verified dashboard timeline projection."
                 ),
             }
             out.emit_records(
@@ -310,10 +505,7 @@ def execute_events_get(
         code="event_not_found",
         message=f"Event {target_id!r} was not found in observed run timelines.",
         exit_code=EXIT_NOT_FOUND,
-        hint=(
-            "Pass --run-id <RUN_ID> if the event belongs to an older run outside the recent 200-event "
-            "discovery window. Note: direct /v1/events/{id} lookup requires a dedicated read-only API in v1.1.0."
-        ),
+        hint="Pass --run-id <RUN_ID> on v1.0.0 gateways, or upgrade backend to v1.1.0 Operator API.",
     )
 
 
@@ -323,34 +515,67 @@ def execute_detections_list(
     *,
     run_id: str | None = None,
     severity: str | None = None,
+    rule_id: str | None = None,
+    since: str | None = None,
+    until: str | None = None,
+    cursor: str | None = None,
+    all_pages: bool = False,
     limit: int = 100,
     offset: int = 0,
 ) -> list[dict[str, Any]]:
-    payloads = client.iter_target_run_payloads(run_id=run_id)
-    seen: set[str] = set()
-    detections: list[dict[str, Any]] = []
-    sev_filter = severity.strip().upper() if severity else None
+    if client.supports_operator_api():
+        items, page_meta = client.list_operator_detections(
+            run_id=run_id,
+            severity=severity,
+            rule_id=rule_id,
+            since=since,
+            until=until,
+            cursor=cursor,
+            limit=limit,
+            all_pages=all_pages,
+        )
+        page = items[offset:] if offset > 0 else items
+        envelope: dict[str, Any] = {
+            "items": page,
+            "count": len(page),
+            "page": page_meta,
+            "api_contract": "operator.v1",
+        }
+    else:
+        _require_operator_for_v11_flags(
+            client,
+            cursor=cursor,
+            all_pages=all_pages,
+            rule_id=rule_id,
+            since=since,
+            until=until,
+        )
+        payloads = client.iter_target_run_payloads(run_id=run_id)
+        seen: set[str] = set()
+        detections: list[dict[str, Any]] = []
+        sev_filter = severity.strip().upper() if severity else None
 
-    for payload in payloads:
-        raw_dets = payload.get("detections")
-        if not isinstance(raw_dets, list):
-            continue
-        for det in raw_dets:
-            if not isinstance(det, Mapping):
+        for payload in payloads:
+            raw_dets = payload.get("detections")
+            if not isinstance(raw_dets, list):
                 continue
-            did = str(det.get("detection_id") or "").strip()
-            if not did or did in seen:
-                continue
-            sev = str(det.get("severity") or "").upper()
-            if sev_filter and sev != sev_filter:
-                continue
-            seen.add(did)
-            detections.append(dict(det))
+            for det in raw_dets:
+                if not isinstance(det, Mapping):
+                    continue
+                did = str(det.get("detection_id") or "").strip()
+                if not did or did in seen:
+                    continue
+                sev = str(det.get("severity") or "").upper()
+                if sev_filter and sev != sev_filter:
+                    continue
+                seen.add(did)
+                detections.append(dict(det))
 
-    page = _paginate(detections, limit=limit, offset=offset)
+        page = _paginate(detections, limit=limit, offset=offset)
+        envelope = {"items": page, "count": len(page), "total": len(detections), "offset": offset, "limit": limit}
 
     def _build_table() -> Table:
-        tbl = Table(title=f"Security Detections ({len(page)} of {len(detections)})")
+        tbl = Table(title=f"Security Detections ({len(page)} returned)")
         tbl.add_column("Detection ID", style="cyan")
         tbl.add_column("Rule")
         tbl.add_column("Run ID")
@@ -385,7 +610,7 @@ def execute_detections_list(
             "last_seen",
         ],
         table_builder=_build_table,
-        envelope={"items": page, "count": len(page), "total": len(detections), "offset": offset, "limit": limit},
+        envelope=envelope,
     )
     return page
 
@@ -413,19 +638,52 @@ def execute_incidents_list(
     *,
     run_id: str | None = None,
     severity: str | None = None,
+    status: str | None = None,
+    since: str | None = None,
+    until: str | None = None,
+    cursor: str | None = None,
+    all_pages: bool = False,
     limit: int = 50,
     offset: int = 0,
 ) -> list[dict[str, Any]]:
-    payloads = client.iter_target_run_payloads(run_id=run_id)
-    incidents = collect_real_incidents(payloads)
-    if severity:
-        sev_upper = severity.strip().upper()
-        incidents = [inc for inc in incidents if str(inc.get("severity") or "").upper() == sev_upper]
+    if client.supports_operator_api():
+        items, page_meta = client.list_operator_incidents(
+            run_id=run_id,
+            severity=severity,
+            status=status,
+            since=since,
+            until=until,
+            cursor=cursor,
+            limit=limit,
+            all_pages=all_pages,
+        )
+        page = items[offset:] if offset > 0 else items
+        envelope: dict[str, Any] = {
+            "items": page,
+            "count": len(page),
+            "page": page_meta,
+            "api_contract": "operator.v1",
+        }
+    else:
+        _require_operator_for_v11_flags(
+            client,
+            cursor=cursor,
+            all_pages=all_pages,
+            status=status,
+            since=since,
+            until=until,
+        )
+        payloads = client.iter_target_run_payloads(run_id=run_id)
+        incidents = collect_real_incidents(payloads)
+        if severity:
+            sev_upper = severity.strip().upper()
+            incidents = [inc for inc in incidents if str(inc.get("severity") or "").upper() == sev_upper]
 
-    page = _paginate(incidents, limit=limit, offset=offset)
+        page = _paginate(incidents, limit=limit, offset=offset)
+        envelope = {"items": page, "count": len(page), "total": len(incidents), "offset": offset, "limit": limit}
 
     def _build_table() -> Table:
-        tbl = Table(title=f"Correlated Security Incidents ({len(page)} of {len(incidents)})")
+        tbl = Table(title=f"Correlated Security Incidents ({len(page)} returned)")
         tbl.add_column("Incident ID", style="cyan")
         tbl.add_column("Run ID")
         tbl.add_column("Severity")
@@ -461,7 +719,7 @@ def execute_incidents_list(
             "last_seen",
         ],
         table_builder=_build_table,
-        envelope={"items": page, "count": len(page), "total": len(incidents), "offset": offset, "limit": limit},
+        envelope=envelope,
     )
     return page
 
@@ -473,6 +731,39 @@ def find_incident_payload(
     run_id: str | None = None,
 ) -> dict[str, Any]:
     target_id = validate_identifier(incident_id, field_name="incident_id")
+    if client.supports_operator_api():
+        inc, explanation = client.get_operator_incident(target_id, include_explanation=True)
+        inc_run = str(inc.get("run_id") or "")
+        if run_id and inc_run != validate_identifier(run_id, field_name="run_id"):
+            raise AbbxError(
+                code="incident_not_found",
+                message=f"Incident {target_id!r} does not belong to run {run_id!r}.",
+                exit_code=EXIT_NOT_FOUND,
+            )
+        detections, _ = client.list_operator_detections(run_id=inc_run, limit=200) if inc_run else ([], {})
+        provenance = client.get_operator_provenance(inc_run) if inc_run else {}
+        causal_graph = client.get_operator_causal_graph(inc_run) if inc_run else {"nodes": [], "edges": []}
+        containment_events = provenance.get("containment_events") or []
+        latest_cont = containment_events[-1] if isinstance(containment_events, list) and containment_events else {}
+        return {
+            "runId": inc_run,
+            "dataState": "ok",
+            "contractEndpoint": "/operator/v1",
+            "incident": inc,
+            "explanation": explanation or {},
+            "detections": detections,
+            "graph": {
+                "nodes": causal_graph.get("nodes") or [],
+                "edges": causal_graph.get("edges") or [],
+            },
+            "containment": {
+                "mode": latest_cont.get("mode") or "observe",
+                "decision": latest_cont.get("decision") or "unknown",
+                "enforced": bool(latest_cont.get("enforced", False)),
+            },
+            "telemetryProvenance": provenance,
+        }
+
     payloads = client.iter_target_run_payloads(run_id=run_id)
     for payload in payloads:
         if not is_real_incident(payload):
@@ -485,7 +776,7 @@ def find_incident_payload(
         code="incident_not_found",
         message=f"Correlated incident {target_id!r} was not found.",
         exit_code=EXIT_NOT_FOUND,
-        hint="Pass --run-id <RUN_ID> if the incident belongs to a run outside the recent 200-event discovery window.",
+        hint="Pass --run-id <RUN_ID> on v1.0.0 gateways, or connect to a v1.1.0 Operator API gateway.",
     )
 
 
@@ -496,6 +787,24 @@ def execute_incidents_get(
     incident_id: str,
     run_id: str | None = None,
 ) -> dict[str, Any]:
+    if client.supports_operator_api():
+        target_id = validate_identifier(incident_id, field_name="incident_id")
+        inc, _exp = client.get_operator_incident(target_id, include_explanation=False)
+        if run_id and str(inc.get("run_id") or "") != validate_identifier(run_id, field_name="run_id"):
+            raise AbbxError(
+                code="incident_not_found",
+                message=f"Incident {target_id!r} does not belong to run {run_id!r}.",
+                exit_code=EXIT_NOT_FOUND,
+            )
+        summary_fields = {k: v for k, v in inc.items() if k not in {"timeline", "details"}}
+        out.emit_records(
+            records=[summary_fields],
+            csv_columns=list(summary_fields.keys()),
+            table_builder=lambda: _key_value_table(f"Incident: {inc.get('incident_id')}", summary_fields),
+            envelope=inc,
+        )
+        return inc
+
     payload = find_incident_payload(client, incident_id=incident_id, run_id=run_id)
     inc = dict(payload["incident"])
     summary_fields = {k: v for k, v in inc.items() if k not in {"timeline", "details"}}

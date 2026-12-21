@@ -2,7 +2,7 @@
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
 
-"""Forensic investigation, causal trace, and multi-agent swarm inspection commands."""
+"""Forensic investigation, causal trace, multi-agent swarm, and provenance inspection commands."""
 
 from __future__ import annotations
 
@@ -168,29 +168,57 @@ def execute_trace(
     resource_id: str | None = None,
 ) -> dict[str, Any]:
     validated_run = validate_identifier(run_id, field_name="run_id")
-    payload = client.fetch_dashboard_data(run_id=validated_run, resource_id=resource_id)
-    graph = payload.get("graph") or {}
-    nodes = list(graph.get("nodes") or []) if isinstance(graph, Mapping) else []
-    edges = list(graph.get("edges") or []) if isinstance(graph, Mapping) else []
 
-    if not nodes and not edges and payload.get("dataState") in {"no_events", "missing_graph"}:
-        raise AbbxError(
-            code="run_graph_not_found",
-            message=f"No causal graph nodes or edges found for run {validated_run!r}.",
-            exit_code=EXIT_NOT_FOUND,
-        )
+    if client.supports_operator_api():
+        cgraph = client.get_operator_causal_graph(validated_run, resource_id=resource_id)
+        agraph = client.get_operator_authority_graph(validated_run)
+        nodes = list(cgraph.get("nodes") or [])
+        edges = list(cgraph.get("edges") or [])
+        if not nodes and not edges:
+            raise AbbxError(
+                code="run_graph_not_found",
+                message=f"No causal graph nodes or edges found for run {validated_run!r}.",
+                exit_code=EXIT_NOT_FOUND,
+            )
+        cp = cgraph.get("causal_path") if isinstance(cgraph.get("causal_path"), Mapping) else None
+        graph_conf = cp.get("confidence") if isinstance(cp, Mapping) else cgraph.get("min_edge_confidence")
+        trace_doc = {
+            "run_id": validated_run,
+            "api_contract": "operator.v1",
+            "projection_mode": cgraph.get("projection_mode"),
+            "data_state": "ok",
+            "graph_confidence": graph_conf,
+            "node_count": len(nodes),
+            "edge_count": len(edges),
+            "nodes": nodes,
+            "edges": edges,
+            "causal_path": dict(cp) if cp else None,
+            "authority_graph": agraph,
+        }
+    else:
+        payload = client.fetch_dashboard_data(run_id=validated_run, resource_id=resource_id)
+        graph = payload.get("graph") or {}
+        nodes = list(graph.get("nodes") or []) if isinstance(graph, Mapping) else []
+        edges = list(graph.get("edges") or []) if isinstance(graph, Mapping) else []
 
-    auth_graph = payload.get("authorityGraph") if isinstance(payload.get("authorityGraph"), Mapping) else None
-    trace_doc = {
-        "run_id": validated_run,
-        "data_state": payload.get("dataState"),
-        "graph_confidence": graph.get("confidence") if isinstance(graph, Mapping) else None,
-        "node_count": len(nodes),
-        "edge_count": len(edges),
-        "nodes": nodes,
-        "edges": edges,
-        "authority_graph": dict(auth_graph) if auth_graph else None,
-    }
+        if not nodes and not edges and payload.get("dataState") in {"no_events", "missing_graph"}:
+            raise AbbxError(
+                code="run_graph_not_found",
+                message=f"No causal graph nodes or edges found for run {validated_run!r}.",
+                exit_code=EXIT_NOT_FOUND,
+            )
+
+        auth_graph = payload.get("authorityGraph") if isinstance(payload.get("authorityGraph"), Mapping) else None
+        trace_doc = {
+            "run_id": validated_run,
+            "data_state": payload.get("dataState"),
+            "graph_confidence": graph.get("confidence") if isinstance(graph, Mapping) else None,
+            "node_count": len(nodes),
+            "edge_count": len(edges),
+            "nodes": nodes,
+            "edges": edges,
+            "authority_graph": dict(auth_graph) if auth_graph else None,
+        }
 
     def _render_trace(con: Console) -> None:
         con.print(
@@ -251,36 +279,65 @@ def execute_swarm_inspect(
     run_id: str,
 ) -> dict[str, Any]:
     validated_run = validate_identifier(run_id, field_name="run_id")
-    payload = client.fetch_dashboard_data(run_id=validated_run)
-
     signals: list[dict[str, Any]] = []
     raw_signals: dict[str, Any] = {}
-    for key in SWARM_SIGNAL_KEYS:
-        val = payload.get(key)
-        if isinstance(val, Mapping):
-            raw_signals[key] = dict(val)
+    swarm_risk: Any = "Not scored"
+
+    if client.supports_operator_api():
+        swarm_resp = client.get_operator_swarm(validated_run)
+        swarm_risk = swarm_resp.get("swarm_risk_score") or "Not scored"
+        assessments = swarm_resp.get("assessments") if isinstance(swarm_resp.get("assessments"), Mapping) else {}
+        for key, val in assessments.items():
+            if not isinstance(val, Mapping):
+                continue
+            raw_signals[str(key)] = dict(val)
             status_val = (
-                val.get("qualificationStatus")
-                or val.get("controlStatus")
-                or val.get("violationStatus")
-                or val.get("authorizationStatus")
-                or ("observed" if val.get("observed") else "not_observed")
+                val.get("qualification_status")
+                or val.get("control_status")
+                or val.get("violation_status")
+                or val.get("authorization_status")
+                or val.get("status")
+                or ("observed" if val.get("observed") or val.get("coordinated_activity_observed") else "not_observed")
             )
             signals.append(
                 {
-                    "signal_key": key,
-                    "assessment_type": str(val.get("assessmentType") or key),
-                    "evidence_class": str(val.get("evidenceClass") or "DERIVED"),
+                    "signal_key": str(key),
+                    "assessment_type": str(val.get("assessment_type") or key),
+                    "evidence_class": str(val.get("evidence_class") or "DERIVED"),
                     "status": str(status_val),
                     "confidence": val.get("confidence"),
                     "summary": str(val.get("summary") or ""),
                 }
             )
+    else:
+        payload = client.fetch_dashboard_data(run_id=validated_run)
+        for key in SWARM_SIGNAL_KEYS:
+            val = payload.get(key)
+            if isinstance(val, Mapping):
+                raw_signals[key] = dict(val)
+                status_val = (
+                    val.get("qualificationStatus")
+                    or val.get("controlStatus")
+                    or val.get("violationStatus")
+                    or val.get("authorizationStatus")
+                    or ("observed" if val.get("observed") else "not_observed")
+                )
+                signals.append(
+                    {
+                        "signal_key": key,
+                        "assessment_type": str(val.get("assessmentType") or key),
+                        "evidence_class": str(val.get("evidenceClass") or "DERIVED"),
+                        "status": str(status_val),
+                        "confidence": val.get("confidence"),
+                        "summary": str(val.get("summary") or ""),
+                    }
+                )
+        metrics = payload.get("metrics") if isinstance(payload.get("metrics"), Mapping) else {}
+        swarm_risk = metrics.get("swarmRisk") if isinstance(metrics, Mapping) else None
 
-    metrics = payload.get("metrics") if isinstance(payload.get("metrics"), Mapping) else {}
     doc = {
         "run_id": validated_run,
-        "swarm_risk": metrics.get("swarmRisk") if isinstance(metrics, Mapping) else None,
+        "swarm_risk": swarm_risk,
         "analytical_disclosure": (
             "Swarm intelligence assessments are DERIVED analytical projections over observed graph "
             "telemetry and do not by themselves prove malicious coordination."
@@ -326,3 +383,76 @@ def execute_swarm_inspect(
         envelope=doc,
     )
     return doc
+
+
+def execute_provenance_inspect(
+    out: OutputContext,
+    client: AbbxClient,
+    *,
+    run_id: str,
+) -> dict[str, Any]:
+    validated_run = validate_identifier(run_id, field_name="run_id")
+    prov = client.get_operator_provenance(validated_run)
+    ledger = list(prov.get("ledger") or [])
+
+    def _render_provenance(con: Console) -> None:
+        header_lines = [
+            f"Run ID:                {safe_rich_cell(validated_run)}",
+            f"Total Canonical Events:{safe_rich_cell(prov.get('event_count'))}",
+            f"Verification Posture:  {evidence_badge(prov.get('verification_posture'), no_color=out.no_color)}",
+            f"Evidence Classes:      {safe_rich_cell(prov.get('evidence_classes'))}",
+            f"Integrity Breakdown:   {safe_rich_cell(prov.get('integrity_counts'))}",
+            f"Telemetry Sources:     {safe_rich_cell(', '.join(prov.get('sources') or []) or '-')}",
+            f"Source Formats:        {safe_rich_cell(', '.join(prov.get('source_formats') or []) or '-')}",
+            f"Adapters:              {safe_rich_cell(', '.join(prov.get('adapters') or []) or '-')}",
+            f"Trace IDs:             {safe_rich_cell(', '.join(prov.get('trace_ids') or []) or '-')}",
+            f"Observed Spans:        {safe_rich_cell(prov.get('span_count'))}",
+        ]
+        con.print(Panel("\n".join(header_lines), title="Evidence Provenance & Integrity Summary"))
+
+        tbl = Table(title=f"Canonical Event Provenance Ledger ({len(ledger)} events)")
+        tbl.add_column("Timestamp")
+        tbl.add_column("Event ID", style="cyan")
+        tbl.add_column("Event Type")
+        tbl.add_column("Source")
+        tbl.add_column("Evidence Class")
+        tbl.add_column("Integrity")
+        tbl.add_column("Confidence", justify="right")
+        tbl.add_column("Trace / Span")
+        for entry in ledger:
+            if not isinstance(entry, Mapping):
+                continue
+            trace_span = (
+                f"{entry.get('trace_id') or '-'}/{entry.get('span_id') or '-'}"
+                if (entry.get("trace_id") or entry.get("span_id"))
+                else "-"
+            )
+            tbl.add_row(
+                safe_rich_cell(format_timestamp(entry.get("timestamp"))),
+                safe_rich_cell(entry.get("event_id")),
+                safe_rich_cell(entry.get("event_type")),
+                safe_rich_cell(entry.get("source") or "-"),
+                evidence_badge(entry.get("evidence_class"), no_color=out.no_color),
+                evidence_badge(entry.get("integrity"), no_color=out.no_color),
+                safe_rich_cell(entry.get("confidence")),
+                safe_rich_cell(trace_span, max_len=60),
+            )
+        con.print(tbl)
+
+    out.emit_records(
+        records=ledger,
+        csv_columns=[
+            "event_id",
+            "timestamp",
+            "event_type",
+            "source",
+            "evidence_class",
+            "integrity",
+            "confidence",
+            "trace_id",
+            "span_id",
+        ],
+        table_builder=lambda: _render_provenance,
+        envelope=prov,
+    )
+    return prov

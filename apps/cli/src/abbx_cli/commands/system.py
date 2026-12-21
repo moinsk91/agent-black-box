@@ -33,6 +33,7 @@ def execute_version(out: OutputContext) -> dict[str, Any]:
         "cli_version": __version__,
         "platform_baseline": PLATFORM_BASELINE_VERSION,
         "target_platform_release": TARGET_PLATFORM_VERSION,
+        "preferred_api_contract": "operator.v1",
         "license": "Apache-2.0",
         "python_version": platform.python_version(),
         "os": platform.system(),
@@ -51,7 +52,8 @@ def execute_version(out: OutputContext) -> dict[str, Any]:
         os_arch = f"{safe_rich_cell(info['os'])}/{safe_rich_cell(info['architecture'])}"
         con.print(
             f"ABBX CLI v{safe_rich_cell(__version__)} "
-            f"(Agent Black Box baseline v{PLATFORM_BASELINE_VERSION} -> target v{TARGET_PLATFORM_VERSION}, Apache-2.0) "
+            f"(Agent Black Box platform v{TARGET_PLATFORM_VERSION}, "
+            f"backward-compatible with v{PLATFORM_BASELINE_VERSION}, Apache-2.0) "
             f"[Python {py_ver} on {os_arch}]"
         )
     return info
@@ -123,11 +125,23 @@ def execute_status(
     lines = [
         f"Gateway URL:          {safe_rich_cell(summary['gateway_url'])}",
         f"Gateway Reachable:    {safe_rich_cell(summary['gateway_reachable'])}",
+        f"API Contract:         {safe_rich_cell(summary.get('api_contract'))}",
         f"Live Data State:      {safe_rich_cell(summary['data_state'])}",
         f"Discovered Runs:      {safe_rich_cell(summary['discovered_runs_count'])}",
         f"Containment Mode:     {safe_rich_cell(summary['containment_mode'] or 'observe (observation-only)')}",
     ]
+    if summary.get("granted_scopes"):
+        lines.append(f"Granted Read Scopes:  {safe_rich_cell(', '.join(summary['granted_scopes']))}")
     con.print(Panel("\n".join(lines), title="Agent Black Box Platform Status"))
+
+    op_comps = summary.get("operator_components") or {}
+    if isinstance(op_comps, dict) and op_comps:
+        comp_tbl = Table(title="Operator API Backend Component Diagnostics")
+        comp_tbl.add_column("Component", style="cyan")
+        comp_tbl.add_column("Status")
+        for comp_name, ok in op_comps.items():
+            comp_tbl.add_row(safe_rich_cell(comp_name), "OK" if ok else "DEGRADED")
+        con.print(comp_tbl)
 
     local_svcs = summary.get("local_services") or {}
     if isinstance(local_svcs, dict) and local_svcs:
@@ -183,13 +197,15 @@ def execute_doctor(
         }
     )
 
+    red_auth = auth.redacted_summary()
     checks.append(
         {
             "check": "auth_configuration",
             "passed": True,
             "detail": (
-                f"Bearer={auth.redacted_summary()['bearer_token']}, "
-                f"CF_Access_JWT={auth.redacted_summary()['cf_access_jwt']}"
+                f"Operator={red_auth['operator_token']}, "
+                f"Bearer={red_auth['bearer_token']}, "
+                f"CF_Access_JWT={red_auth['cf_access_jwt']}"
             ),
         }
     )
@@ -197,13 +213,16 @@ def execute_doctor(
     gateway_ok = False
     try:
         health = client.probe_health_summary(probe_local_ports=False)
-        gateway_ok = True
+        api_contract = health.get("api_contract") or "legacy_dashboard_v1.0"
+        comps = health.get("operator_components") or {}
+        comps_ok = all(bool(v) for v in comps.values()) if isinstance(comps, dict) and comps else True
+        gateway_ok = comps_ok
         checks.append(
             {
                 "check": "live_gateway_reachability",
-                "passed": True,
+                "passed": gateway_ok,
                 "detail": (
-                    f"Connected (dataState={health.get('data_state')}, "
+                    f"Connected via {api_contract} (state={health.get('data_state')}, "
                     f"discoveredRuns={health.get('discovered_runs_count')})"
                 ),
             }

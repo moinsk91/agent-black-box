@@ -5,11 +5,12 @@
 """Safe authentication handling for ABBX CLI.
 
 Security invariants:
-- Credentials are read strictly from environment variables (`ABBX_BEARER_TOKEN`,
-  `ABBX_CF_ACCESS_JWT`) or an optional OS keyring backend—never from CLI flags
-  (preventing shell-history / process-table exposure) and never from config files.
+- Credentials are read strictly from environment variables (`ABBX_OPERATOR_TOKEN`,
+  `ABBX_BEARER_TOKEN`, `ABBX_CF_ACCESS_JWT`) or an optional OS keyring backend—never
+  from CLI flags (preventing shell-history / process-table exposure) and never from config files.
 - Internal service tokens (`service_dev_*`, `X-AgentBB-Service-Token`) are
   explicitly rejected to prevent reusing privileged internal identities as user credentials.
+- Development operator placeholders (`operator_dev_*`) are rejected for non-loopback targets.
 - Plaintext HTTP authentication to non-loopback hosts is unconditionally refused.
 - Unsigned Cloudflare headers (`Cf-Access-Authenticated-User-Email`, etc.) are never sent.
 """
@@ -25,11 +26,13 @@ from dataclasses import dataclass
 
 from abbx_cli.errors import EXIT_AUTH_ERROR, AbbxError
 
+ENV_OPERATOR_TOKEN = "ABBX_OPERATOR_TOKEN"  # noqa: S105
 ENV_BEARER_TOKEN = "ABBX_BEARER_TOKEN"  # noqa: S105
 ENV_CF_ACCESS_JWT = "ABBX_CF_ACCESS_JWT"  # noqa: S105
 KEYRING_SERVICE = "abbx-cli"
 
 _FORBIDDEN_INTERNAL_PREFIXES = ("service_dev_", "collector_dev", "demo_reset_")
+_LOOPBACK_ONLY_DEV_PREFIXES = ("operator_dev_",)
 
 
 def is_loopback_host(hostname: str | None) -> bool:
@@ -74,7 +77,7 @@ def _validate_not_internal_service_secret(token: str, source_name: str) -> None:
                 "Privileged internal service identities must not be reused as CLI user credentials."
             ),
             exit_code=EXIT_AUTH_ERROR,
-            hint="Use an operator ingress Bearer token or Cloudflare Access JWT instead.",
+            hint="Use a dedicated ABBX_OPERATOR_TOKEN, ingress Bearer token, or Cloudflare Access JWT.",
         )
 
 
@@ -82,23 +85,28 @@ def _validate_not_internal_service_secret(token: str, source_name: str) -> None:
 class AuthCredentials:
     """Resolved operator credentials kept strictly in memory."""
 
+    operator_token: str | None = None
     bearer_token: str | None = None
     cf_access_jwt: str | None = None
+    operator_source: str = "none"
     bearer_source: str = "none"
     cf_jwt_source: str = "none"
 
     def __repr__(self) -> str:
         return (
-            f"AuthCredentials(bearer_token={redact_secret(self.bearer_token)!r}, "
+            f"AuthCredentials(operator_token={redact_secret(self.operator_token)!r}, "
+            f"bearer_token={redact_secret(self.bearer_token)!r}, "
             f"cf_access_jwt={redact_secret(self.cf_access_jwt)!r})"
         )
 
     @property
     def has_credentials(self) -> bool:
-        return bool(self.bearer_token or self.cf_access_jwt)
+        return bool(self.operator_token or self.bearer_token or self.cf_access_jwt)
 
     def redacted_summary(self) -> dict[str, str]:
         return {
+            "operator_token": redact_secret(self.operator_token),
+            "operator_source": self.operator_source,
             "bearer_token": redact_secret(self.bearer_token),
             "bearer_source": self.bearer_source,
             "cf_access_jwt": redact_secret(self.cf_access_jwt),
@@ -122,12 +130,38 @@ class AuthCredentials:
             )
 
         headers: dict[str, str] = {}
+        if self.operator_token:
+            if "\r" in self.operator_token or "\n" in self.operator_token:
+                raise AbbxError(
+                    code="invalid_credential_format",
+                    message="Operator token contains illegal control characters.",
+                    exit_code=EXIT_AUTH_ERROR,
+                )
+            if not loopback and any(
+                self.operator_token.lower().startswith(p) for p in _LOOPBACK_ONLY_DEV_PREFIXES
+            ):
+                raise AbbxError(
+                    code="weak_remote_operator_token",
+                    message="Refusing to use local development operator token against a non-loopback host.",
+                    exit_code=EXIT_AUTH_ERROR,
+                    hint="Generate a 32+ character random ABB_OPERATOR_READ_TOKEN for remote gateways.",
+                )
+            headers["X-ABBX-Operator-Token"] = self.operator_token
         if self.bearer_token:
             if "\r" in self.bearer_token or "\n" in self.bearer_token:
                 raise AbbxError(
                     code="invalid_credential_format",
                     message="Bearer token contains illegal control characters.",
                     exit_code=EXIT_AUTH_ERROR,
+                )
+            if not loopback and any(
+                self.bearer_token.lower().startswith(p) for p in _LOOPBACK_ONLY_DEV_PREFIXES
+            ):
+                raise AbbxError(
+                    code="weak_remote_operator_token",
+                    message="Refusing to use local development operator token against a non-loopback host.",
+                    exit_code=EXIT_AUTH_ERROR,
+                    hint="Use a non-default production secret for remote gateways.",
                 )
             headers["Authorization"] = f"Bearer {self.bearer_token}"
         if self.cf_access_jwt:
@@ -149,12 +183,13 @@ def resolve_auth_credentials(
     """Resolve operator credentials from environment variables or optional OS keyring."""
     source = env if env is not None else os.environ
 
-    if source.get("ABB_INTERNAL_SERVICE_TOKEN") or any(
-        k.startswith("ABB_INTERNAL_SERVICE_TOKEN_") and k in source and env is not None for k in source
-    ):
-        # Only reject when explicitly injected into CLI env configuration for auth misuse;
-        # ignore unrelated ambient system variables unless ABBX_BEARER_TOKEN copies them.
-        pass
+    op_token = (source.get(ENV_OPERATOR_TOKEN) or "").strip() or None
+    op_src = f"env:{ENV_OPERATOR_TOKEN}" if op_token else "none"
+    if op_token is None and allow_keyring and env is None:
+        kr_op = _load_from_optional_keyring("operator_token")
+        if kr_op:
+            op_token = kr_op
+            op_src = "os_keyring"
 
     bearer = (source.get(ENV_BEARER_TOKEN) or "").strip() or None
     bearer_src = f"env:{ENV_BEARER_TOKEN}" if bearer else "none"
@@ -172,14 +207,18 @@ def resolve_auth_credentials(
             cf_jwt = kr_jwt
             cf_src = "os_keyring"
 
+    if op_token:
+        _validate_not_internal_service_secret(op_token, ENV_OPERATOR_TOKEN)
     if bearer:
         _validate_not_internal_service_secret(bearer, ENV_BEARER_TOKEN)
     if cf_jwt:
         _validate_not_internal_service_secret(cf_jwt, ENV_CF_ACCESS_JWT)
 
     return AuthCredentials(
+        operator_token=op_token,
         bearer_token=bearer,
         cf_access_jwt=cf_jwt,
+        operator_source=op_src,
         bearer_source=bearer_src,
         cf_jwt_source=cf_src,
     )

@@ -34,6 +34,8 @@ _SECRET_NAME_RE = re.compile(r"(TOKEN|PASSWORD)", re.IGNORECASE)
 # Keys the full compose stack reads but .env.example does not list. Generated so that the
 # optional demo/observability services never fall back to a published default.
 _ADDITIONAL_SECRET_KEYS: tuple[str, ...] = (
+    "ABB_OPERATOR_READ_TOKEN",
+    "ABB_INTERNAL_SERVICE_TOKEN_API_OPERATOR",
     "ABB_INTERNAL_SERVICE_TOKEN_DAY14_DEMO",
     "ABB_INTERNAL_SERVICE_TOKEN_ACCOUNTING_MCP",
     "ABB_INTERNAL_SERVICE_TOKEN_DEMO_FINANCE",

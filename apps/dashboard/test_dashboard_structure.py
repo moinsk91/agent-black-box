@@ -464,7 +464,7 @@ def test_dashboard_otel_full_graph_fallback_when_causal_path_unconfirmed():
 
     assert "/v1/runs/${encodeURIComponent(runId)}/graph" in data
     assert "minEdgeConfidence" in data
-    assert 'frozenset({"swarm-engine", "dashboard"})' in internal_auth
+    assert 'frozenset({"swarm-engine", "dashboard", "api-operator"})' in internal_auth
     assert 'detection.status && detection.status !== "OPEN"' in client
 
 

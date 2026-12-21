@@ -26,16 +26,17 @@ DEVELOPMENT_TENANT_ID = "tenant_dev"
 INTERNAL_SERVICE_CALLER_POLICY: dict[str, frozenset[str]] = {
     "api": frozenset({"normalizer", "dashboard"}),
     "normalizer": frozenset({"collector"}),
-    "graph-builder": frozenset({"normalizer", "swarm-engine", "dashboard", "day14-demo"}),
+    "graph-builder": frozenset({"normalizer", "swarm-engine", "dashboard", "day14-demo", "api-operator"}),
     "detection-engine": frozenset({
         "normalizer",
         "incident-engine",
         "accounting-mcp",
         "dashboard",
         "day14-demo",
+        "api-operator",
     }),
-    "incident-engine": frozenset({"normalizer", "dashboard", "day14-demo"}),
-    "swarm-engine": frozenset({"dashboard"}),
+    "incident-engine": frozenset({"normalizer", "dashboard", "day14-demo", "api-operator"}),
+    "swarm-engine": frozenset({"dashboard", "api-operator"}),
     "accounting-backend": frozenset({"accounting-mcp", "day14-demo"}),
     "accounting-mcp": frozenset({"demo-finance"}),
     "demo-finance": frozenset({"day14-demo"}),
@@ -63,21 +64,26 @@ INTERNAL_SERVICE_ROUTE_POLICY: dict[
         (
             "GET",
             r"/v1/runs/[^/]+/graph",
-            frozenset({"swarm-engine", "dashboard"}),
+            frozenset({"swarm-engine", "dashboard", "api-operator"}),
         ),
         (
             "GET",
             r"/v1/runs/[^/]+/causal-path",
-            frozenset({"dashboard", "day14-demo"}),
+            frozenset({"dashboard", "day14-demo", "api-operator"}),
         ),
         (
             "GET",
             r"/v1/runs/[^/]+/authority-path",
-            frozenset({"dashboard"}),
+            frozenset({"dashboard", "api-operator"}),
         ),
     ),
     "detection-engine": (
         ("POST", r"/v1/events", frozenset({"normalizer"})),
+        (
+            "GET",
+            r"/v1/detections(?:/[^/]+)?",
+            frozenset({"dashboard", "api-operator"}),
+        ),
         (
             "GET",
             r"/v1/runs/[^/]+/detections",
@@ -86,6 +92,7 @@ INTERNAL_SERVICE_ROUTE_POLICY: dict[
                 "accounting-mcp",
                 "dashboard",
                 "day14-demo",
+                "api-operator",
             }),
         ),
     ),
@@ -93,18 +100,23 @@ INTERNAL_SERVICE_ROUTE_POLICY: dict[
         ("POST", r"/v1/events", frozenset({"normalizer"})),
         (
             "GET",
+            r"/v1/incidents",
+            frozenset({"dashboard", "api-operator"}),
+        ),
+        (
+            "GET",
             r"/v1/runs/[^/]+/incidents",
-            frozenset({"dashboard", "day14-demo"}),
+            frozenset({"dashboard", "day14-demo", "api-operator"}),
         ),
         (
             "GET",
             r"/v1/incidents/[^/]+/explanation",
-            frozenset({"dashboard", "day14-demo"}),
+            frozenset({"dashboard", "day14-demo", "api-operator"}),
         ),
         (
             "GET",
             r"/v1/incidents/[^/]+",
-            frozenset({"dashboard"}),
+            frozenset({"dashboard", "api-operator"}),
         ),
     ),
     "swarm-engine": (
@@ -121,7 +133,7 @@ INTERNAL_SERVICE_ROUTE_POLICY: dict[
                 r"emergent-swarm-behavior-qualification|"
                 r"cross-signal-attack-qualification)"
             ),
-            frozenset({"dashboard"}),
+            frozenset({"dashboard", "api-operator"}),
         ),
     ),
     "accounting-backend": (

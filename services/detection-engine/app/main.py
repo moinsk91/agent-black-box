@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi import Depends, FastAPI, HTTPException, Query, status
 from packages.observability import install_observability
 from packages.internal_auth import (
     InternalServiceAuthMiddleware,
@@ -61,6 +61,31 @@ def ingest_event(event: SecurityEvent, store: DetectionStore = Depends(get_store
 @app.get("/v1/runs/{run_id}/detections", response_model=RunDetectionsResponse)
 def get_run_detections(run_id: str, store: DetectionStore = Depends(get_store)) -> RunDetectionsResponse:
     return RunDetectionsResponse(run_id=run_id, detections=store.run_detections(run_id))
+
+@app.get("/v1/detections")
+def list_detections(
+    run_id: str | None = None,
+    severity: str | None = None,
+    rule_id: str | None = None,
+    since: str | None = None,
+    until: str | None = None,
+    cursor_ts: str | None = None,
+    cursor_id: str | None = None,
+    limit: int = Query(default=50, ge=1, le=200),
+    store: DetectionStore = Depends(get_store),
+) -> dict[str, object]:
+    items, has_more = store.query_detections(
+        run_id=run_id,
+        severity=severity,
+        rule_id=rule_id,
+        since=since,
+        until=until,
+        cursor_last_seen=cursor_ts,
+        cursor_id=cursor_id,
+        limit=limit,
+    )
+    return {"detections": items, "has_more": has_more}
+
 
 @app.get("/v1/detections/{detection_id}")
 def get_detection(detection_id: str, store: DetectionStore = Depends(get_store)):

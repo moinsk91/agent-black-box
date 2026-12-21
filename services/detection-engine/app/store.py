@@ -158,6 +158,54 @@ class DetectionStore:
             ).fetchone()
         return Detection.model_validate_json(row["payload_json"]) if row else None
 
+    def query_detections(
+        self,
+        *,
+        run_id: str | None = None,
+        severity: str | None = None,
+        rule_id: str | None = None,
+        since: str | None = None,
+        until: str | None = None,
+        cursor_last_seen: str | None = None,
+        cursor_id: str | None = None,
+        limit: int = 50,
+    ) -> tuple[list[Detection], bool]:
+        limit = max(1, min(limit, 200))
+        clauses: list[str] = []
+        params: list[object] = []
+        if run_id:
+            clauses.append("run_id = ?")
+            params.append(run_id)
+        if severity:
+            clauses.append("UPPER(severity) = ?")
+            params.append(severity.upper())
+        if rule_id:
+            clauses.append("rule_id = ?")
+            params.append(rule_id)
+        if since:
+            clauses.append("last_seen >= ?")
+            params.append(since)
+        if until:
+            clauses.append("last_seen <= ?")
+            params.append(until)
+        if cursor_last_seen is not None and cursor_id is not None:
+            clauses.append("(last_seen < ? OR (last_seen = ? AND detection_id < ?))")
+            params.extend([cursor_last_seen, cursor_last_seen, cursor_id])
+
+        where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+        sql = f"""
+            SELECT payload_json FROM detections
+            {where_sql}
+            ORDER BY last_seen DESC, detection_id DESC
+            LIMIT ?
+        """
+        params.append(limit + 1)
+        with self._connect() as conn:
+            rows = conn.execute(sql, tuple(params)).fetchall()
+        has_more = len(rows) > limit
+        items = [Detection.model_validate_json(row["payload_json"]) for row in rows[:limit]]
+        return items, has_more
+
     def stats(self) -> dict[str, int]:
         with self._connect() as conn:
             event_count = int(conn.execute("SELECT COUNT(*) FROM canonical_events").fetchone()[0])

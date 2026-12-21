@@ -49,6 +49,12 @@ services:
       ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS: ${ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS:-service_dev_prometheus}
       ABB_INTERNAL_SERVICE_TOKEN_DASHBOARD: ${ABB_INTERNAL_SERVICE_TOKEN_DASHBOARD:-service_dev_dashboard}
       ABB_INTERNAL_SERVICE_TOKEN_NORMALIZER: ${ABB_INTERNAL_SERVICE_TOKEN_NORMALIZER:-service_dev_normalizer}
+      ABB_INTERNAL_SERVICE_TOKEN_API_OPERATOR: ${ABB_INTERNAL_SERVICE_TOKEN_API_OPERATOR:-service_dev_api_operator}
+      ABB_OPERATOR_READ_TOKEN: ${ABB_OPERATOR_READ_TOKEN:-operator_dev_readonly}
+      ABB_GRAPH_BUILDER_URL: http://graph-builder:8600
+      ABB_DETECTION_ENGINE_URL: http://detection-engine:8700
+      ABB_INCIDENT_ENGINE_URL: http://incident-engine:8800
+      ABB_SWARM_ENGINE_URL: http://swarm-engine:8900
       ABB_TENANT_ID: ${ABB_TENANT_ID:-tenant_dev}
       APP_ENV: ${APP_ENV:-development}
       POSTGRES_DB: ${POSTGRES_DB:-agent_black_box}
@@ -68,6 +74,11 @@ services:
         condition: service_healthy
       neo4j:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/live')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
 
   graph-builder:
     build:
@@ -80,6 +91,7 @@ services:
       ABB_INTERNAL_SERVICE_TOKEN_DAY14_DEMO: ${ABB_INTERNAL_SERVICE_TOKEN_DAY14_DEMO:-service_dev_day14_demo}
       ABB_INTERNAL_SERVICE_TOKEN_NORMALIZER: ${ABB_INTERNAL_SERVICE_TOKEN_NORMALIZER:-service_dev_normalizer}
       ABB_INTERNAL_SERVICE_TOKEN_SWARM_ENGINE: ${ABB_INTERNAL_SERVICE_TOKEN_SWARM_ENGINE:-service_dev_swarm_engine}
+      ABB_INTERNAL_SERVICE_TOKEN_API_OPERATOR: ${ABB_INTERNAL_SERVICE_TOKEN_API_OPERATOR:-service_dev_api_operator}
       ABB_TENANT_ID: ${ABB_TENANT_ID:-tenant_dev}
       APP_ENV: ${APP_ENV:-development}
       NEO4J_URI: bolt://neo4j:7687
@@ -108,6 +120,7 @@ services:
       ABB_INTERNAL_SERVICE_TOKEN_DAY14_DEMO: ${ABB_INTERNAL_SERVICE_TOKEN_DAY14_DEMO:-service_dev_day14_demo}
       ABB_INTERNAL_SERVICE_TOKEN_INCIDENT_ENGINE: ${ABB_INTERNAL_SERVICE_TOKEN_INCIDENT_ENGINE:-service_dev_incident_engine}
       ABB_INTERNAL_SERVICE_TOKEN_NORMALIZER: ${ABB_INTERNAL_SERVICE_TOKEN_NORMALIZER:-service_dev_normalizer}
+      ABB_INTERNAL_SERVICE_TOKEN_API_OPERATOR: ${ABB_INTERNAL_SERVICE_TOKEN_API_OPERATOR:-service_dev_api_operator}
       ABB_TENANT_ID: ${ABB_TENANT_ID:-tenant_dev}
       APP_ENV: ${APP_ENV:-development}
       DETECTION_DB_PATH: /data/detections.db
@@ -132,6 +145,7 @@ services:
       ABB_INTERNAL_SERVICE_TOKEN_DAY14_DEMO: ${ABB_INTERNAL_SERVICE_TOKEN_DAY14_DEMO:-service_dev_day14_demo}
       ABB_INTERNAL_SERVICE_TOKEN_INCIDENT_ENGINE: ${ABB_INTERNAL_SERVICE_TOKEN_INCIDENT_ENGINE:-service_dev_incident_engine}
       ABB_INTERNAL_SERVICE_TOKEN_NORMALIZER: ${ABB_INTERNAL_SERVICE_TOKEN_NORMALIZER:-service_dev_normalizer}
+      ABB_INTERNAL_SERVICE_TOKEN_API_OPERATOR: ${ABB_INTERNAL_SERVICE_TOKEN_API_OPERATOR:-service_dev_api_operator}
       ABB_TENANT_ID: ${ABB_TENANT_ID:-tenant_dev}
       APP_ENV: ${APP_ENV:-development}
       INCIDENT_DB_PATH: /data/incidents.db
@@ -323,6 +337,7 @@ services:
       ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS: ${ABB_INTERNAL_SERVICE_TOKEN_PROMETHEUS:-service_dev_prometheus}
       ABB_INTERNAL_SERVICE_TOKEN_DASHBOARD: ${ABB_INTERNAL_SERVICE_TOKEN_DASHBOARD:-service_dev_dashboard}
       ABB_INTERNAL_SERVICE_TOKEN_SWARM_ENGINE: ${ABB_INTERNAL_SERVICE_TOKEN_SWARM_ENGINE:-service_dev_swarm_engine}
+      ABB_INTERNAL_SERVICE_TOKEN_API_OPERATOR: ${ABB_INTERNAL_SERVICE_TOKEN_API_OPERATOR:-service_dev_api_operator}
       ABB_TENANT_ID: ${ABB_TENANT_ID:-tenant_dev}
       APP_ENV: ${APP_ENV:-development}
       ABB_GRAPH_BUILDER_URL: http://graph-builder:8600

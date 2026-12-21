@@ -43,6 +43,7 @@ max_discovered_runs = 10
 | `ABBX_POLL_INTERVAL_SECONDS` | Default watch polling interval (`2.0`–`300.0`). |
 | `ABBX_MAX_DISCOVERED_RUNS` | Max runs queried when `--run-id` is omitted (`1`–`50`). |
 | `ABBX_CA_BUNDLE` | Custom PEM CA certificate file for internal CA-signed TLS gateways. |
+| `ABBX_OPERATOR_TOKEN` | Dedicated least-privilege read-only Operator API v1 token (`X-ABBX-Operator-Token`). |
 | `ABBX_BEARER_TOKEN` | Operator ingress Bearer token (`Authorization: Bearer ...`). |
 | `ABBX_CF_ACCESS_JWT` | Cloudflare Access application token (`Cf-Access-Jwt-Assertion: ...`). |
 
@@ -50,8 +51,13 @@ max_discovered_runs = 10
 
 ## 3. Authentication Modes
 
-### Mode A — Local Self-Hosted Deployment (`http://127.0.0.1:3000`)
-When running `docker-compose.yml` locally on loopback (`127.0.0.1:3000`), no external ingress token is required because the dashboard binds strictly to `127.0.0.1` and uses its internal container credential upstream.
+### Mode A — Local Self-Hosted Deployment (`http://127.0.0.1:3000` or `http://127.0.0.1:8000`)
+On a local `v1.1.0` `docker-compose.yml` stack bound to `127.0.0.1`, `/operator/v1/*` requires the dedicated read-only operator token (`ABB_OPERATOR_READ_TOKEN`, defaulting to `operator_dev_readonly` on loopback development only):
+```bash
+export ABBX_OPERATOR_TOKEN="operator_dev_readonly"
+abbx status
+```
+(`operator_dev_*` tokens are automatically rejected by `abbx` for any non-loopback host, and rejected by the backend whenever `APP_ENV=production`.)
 
 ### Mode B — SSH Local Port-Forward to a Private Staging Host
 Forward remote loopback ingress (`127.0.0.1:8443`) to local `127.0.0.1:18443`, supply your CA bundle and operator Bearer token via environment variables:

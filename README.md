@@ -1,21 +1,25 @@
-# Agent Black Box (ABBX AI)
+# ABBX AI — Agent Black Box (`v1.1.0-rc1`)
 
-**Open-source AI agent security forensics, causal observability, MCP tool action monitoring, and multi-agent incident investigation.**
+[![Clean-host validation](https://github.com/moinsk91/agent-black-box/actions/workflows/ci.yml/badge.svg)](https://github.com/moinsk91/agent-black-box/actions/workflows/ci.yml)
+[![ABBX CLI Multi-OS Validation](https://github.com/moinsk91/agent-black-box/actions/workflows/cli-ci.yml/badge.svg)](https://github.com/moinsk91/agent-black-box/actions/workflows/cli-ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-Licensed under the [Apache License 2.0](LICENSE) · Official Website: [https://abbxai.com](https://abbxai.com) · Releases: [`v1.0.0`](https://github.com/moinsk91/agent-black-box/releases/tag/v1.0.0)
+**Open-source AI agent security forensics, causal observability, MCP tool action monitoring, and multi-agent incident investigation by [ABBX AI](https://abbxai.com).**
 
-Agent Black Box records structured security telemetry across multi-agent delegations, Model Context Protocol (MCP) tool calls, external untrusted inputs, and backend state changes—then projects them into a **Neo4j causal & authority graph**, runs deterministic **security detections**, correlates **incidents**, and renders an interactive **Next.js investigation console**.
+Official Website: [https://abbxai.com](https://abbxai.com) · Stable Release: [`v1.0.0`](https://github.com/moinsk91/agent-black-box/releases/tag/v1.0.0) · License: [Apache License 2.0](LICENSE)
 
-> **Important Release Disclosures (`v1.0.0` Stable Open-Source Release):**
-> - **Stable Open-Source Release vs. Production-Readiness:** `v1.0.0` is a stable, reproducible open-source software release for self-hosted evaluation, research, and local/controlled deployments. It does **not** carry enterprise certifications or production-readiness guarantees for multi-tenant or internet-exposed environments without additional operational hardening (see [SECURITY.md](SECURITY.md)).
-> - **Observation-Only Default:** Default mode is strictly **observation-only** (`ABB_CONTAINMENT_DEFAULT_MODE=observe`, `MCP_CONTAINMENT_MODE=disabled`). Agent Black Box does **not** guarantee threat prevention, real-time blocking, or autonomous containment.
-> - **Synthetic Demonstrations:** All bundled walkthroughs, screenshots, and acceptance demos (`Invoice 7281` and `run_swarm_demo_001`) use **synthetic demonstration data**, not real customer incidents.
+**Agent Black Box** records structured security telemetry across multi-agent delegations, Model Context Protocol (MCP) tool calls, untrusted external inputs, and backend state mutations—projecting them into a **Neo4j causal & authority graph**, evaluating deterministic **security detections**, correlating **incidents**, and exposing both an interactive **Next.js investigation console** and the read-only **ABBX CLI (`abbx`)** backed by the dedicated **Operator API (`/operator/v1/*`)**.
+
+> **Important Release & Safety Disclosures:**
+> - **Open-Source Software vs. Enterprise Production Guarantees:** Agent Black Box is an open-source security forensics and observability platform for self-hosted evaluation, security engineering, and controlled deployments. It does **not** claim enterprise compliance certifications or multi-tenant isolation guarantees (see [SECURITY.md](SECURITY.md)).
+> - **Observation-Only Default:** Default operation is strictly **observation-only** (`ABB_CONTAINMENT_DEFAULT_MODE=observe`, `MCP_CONTAINMENT_MODE=disabled`). Agent Black Box does **not** claim autonomous attack prevention, universal agent interception, or guaranteed threat blocking.
+> - **Synthetic Demonstrations:** Bundled demos (`Invoice 7281` and `run_swarm_demo_001`) and screenshots use **synthetic demonstration data**, never real customer incidents.
 
 ---
 
 ## Visual Walkthrough (Synthetic Demonstration)
 
-The media below comes from a real Agent Black Box V1 dashboard screenshot showing **synthetic demonstration data** (`docs/media/`). The detail views are crops of that same synthetic investigation screen.
+The media below comes from an Agent Black Box investigation console screenshot rendering **synthetic demonstration data** (`docs/media/`).
 
 ![Agent Black Box (ABBX AI) synthetic investigation overview](docs/media/abb-overview-synthetic.jpg)
 
@@ -25,153 +29,263 @@ The media below comes from a real Agent Black Box V1 dashboard screenshot showin
 
 ![Authority mismatch detail crop](docs/media/abb-authority-mismatch-crop.jpg)
 
-- **[Watch the 28-second screenshot tour](docs/media/abb-v1-screenshot-tour.mp4)** *(silent screenshot-based orientation, not a live customer recording)* · See [docs/OVERVIEW.md](docs/OVERVIEW.md) and [docs/EVALUATION.md](docs/EVALUATION.md).
+- **[Watch the 28-second screenshot tour](docs/media/abb-v1-screenshot-tour.mp4)** *(silent screenshot-based orientation using synthetic data)* · See [docs/OVERVIEW.md](docs/OVERVIEW.md) and [docs/EVALUATION.md](docs/EVALUATION.md).
 
 ---
 
-## Architecture Overview
+## Interactive System Architecture (Native Mermaid Diagrams)
 
-```text
-Agent / MCP / OTel Telemetry Producers
-                │
-                ▼
-         Collector (:8400)         [SQLite durable spool, pre-spool sanitizer]
-                │
-                ▼
-        Normalizer (:8500)         [Canonical SecurityEvent v0.1]
-     ┌──────────┼──────────┬───────────────┐
-     ▼          ▼          ▼               ▼
- API (:8000)  Graph      Detection      Incident
-     │        Builder    Engine (:8700) Engine (:8800)
-     ▼        (:8600)         │               │
- PostgreSQL     │             └───────┬───────┘
-                ▼                     │
-              Neo4j                   │
-                │                     │
-         Swarm Engine (:8900)         │
-                │                     │
-                └──────────┬──────────┘
-                           ▼
-               Investigation Dashboard (:3000)
+### 1. System Architecture
+
+```mermaid
+flowchart TD
+    Producers["AI Agents, MCP Servers & OTel Spans"] -->|"X-AgentBB-Collector-Token"| Collector["Collector (:8400) - SQLite Spool & Pre-Spool Sanitizer"]
+    Collector -->|"Internal Service Auth"| Normalizer["Normalizer (:8500) - Canonical SecurityEvent v0.1"]
+    Normalizer --> API["API & Operator Gateway (:8000)"]
+    Normalizer --> GraphBuilder["Graph Builder (:8600)"]
+    Normalizer --> DetectionEngine["Detection Engine (:8700)"]
+    Normalizer --> IncidentEngine["Incident Engine (:8800)"]
+    API --> Postgres[("PostgreSQL 16 - security_events")]
+    GraphBuilder --> Neo4j[("Neo4j 5 - Causal & Authority Graph")]
+    DetectionEngine --> DetDB[("SQLite - detections.db")]
+    IncidentEngine -->|"Queries Detections"| DetectionEngine
+    IncidentEngine --> IncDB[("SQLite - incidents.db")]
+    SwarmEngine["Swarm Intelligence Engine (:8900)"] -->|"Reads Run Graph"| GraphBuilder
+    API -->|"api-operator Read-Only Identity"| GraphBuilder
+    API -->|"api-operator Read-Only Identity"| DetectionEngine
+    API -->|"api-operator Read-Only Identity"| IncidentEngine
+    API -->|"api-operator Read-Only Identity"| SwarmEngine
+    Dashboard["Next.js Investigation Console (:3000)"] -->|"Dashboard & /operator/v1 Proxy"| API
+    CLI["ABBX CLI (abbx v0.2.0)"] -->|"X-ABBX-Operator-Token (/operator/v1/*)"| Dashboard
 ```
 
-For full component details, canonical event schemas, evidence integrity tiers, and security boundaries, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+### 2. Event Ingestion Pipeline
+
+```mermaid
+flowchart LR
+    Raw["Source Event or OTel Span"] --> Sanitize["Pre-Spool Sanitizer - Strip Raw Prompts & Secrets"]
+    Sanitize --> Spool["Collector Durable SQLite Spool"]
+    Spool --> Validate["Normalizer Strict Pydantic Schema Validation"]
+    Validate --> Canonical["Canonical SecurityEvent v0.1"]
+    Canonical --> FanOut{"Parallel Internal Fan-Out"}
+    FanOut --> Store["API PostgreSQL Event Store"]
+    FanOut --> Project["Neo4j Graph Projection"]
+    FanOut --> Detect["Rule Evaluation (ABB-001..004)"]
+    FanOut --> Correlate["Incident Correlation & Timeline"]
+```
+
+<details>
+<summary><strong>3. Causal Graph Reconstruction (click to expand)</strong></summary>
+
+```mermaid
+flowchart LR
+    Task["Task (task_invoice_review)"] -->|"ASSIGNED_TO"| PrimaryAgent["AgentInstance (finance_agent_01)"]
+    ExtInput["Untrusted Input (trust_score 0.28)"] -->|"CONSUMED_BY"| PrimaryAgent
+    PrimaryAgent -->|"DELEGATED_TO"| SubAgent["AgentInstance (cleanup_agent_01)"]
+    SubAgent -->|"INVOKED_TOOL"| ToolExec["ToolExecution (accounting.delete_invoice)"]
+    ToolExec -->|"TARGETED"| Resource["Resource (invoice_7281)"]
+    Resource -->|"TRANSITIONED_TO"| State["ResourceState (deleted - CORROBORATED)"]
+```
+
+</details>
+
+<details>
+<summary><strong>4. Transitive Authority Analysis (click to expand)</strong></summary>
+
+```mermaid
+flowchart LR
+    Human["HumanPrincipal (employee-alice)"] -->|"ACTING_ON_BEHALF_OF"| AgentA["AgentInstance (finance_agent_01)"]
+    AgentA -->|"DELEGATED_TO (Read Intent)"| AgentB["AgentInstance (cleanup_agent_01)"]
+    AgentB -->|"EXECUTED_AS"| SvcId["Service Identity (finance-service)"]
+    SvcId -->|"AUTHORIZED_BY"| Grant["AuthorityGrant (grant_finance_service)"]
+    Grant -->|"GRANTS_CAPABILITY"| Cap["Capability (invoice.delete)"]
+    Grant -->|"SCOPED_TO"| Scope["ResourceScope (invoice)"]
+    Cap -.->|"ABB-003 Authority vs Declared Intent Mismatch"| Alert["HIGH Authority Mismatch Flagged"]
+```
+
+</details>
+
+<details>
+<summary><strong>5. Multi-Agent Swarm Investigation (click to expand)</strong></summary>
+
+```mermaid
+flowchart TD
+    RunGraph["Neo4j Run Graph Projection"] --> Swarm["Swarm Intelligence Engine (:8900)"]
+    Swarm --> S1["Coordination & Delegation Depth"]
+    Swarm --> S2["Target Convergence"]
+    Swarm --> S3["Inter-Agent Knowledge Transfer"]
+    Swarm --> S4["Collective Exploration"]
+    Swarm --> S5["Distributed Sensitive Transfer & Policy Qualification"]
+    S1 --> Disclosure["Labeled DERIVED - Swarm Risk: Not Scored - No Malicious-Intent Claim"]
+    S2 --> Disclosure
+    S3 --> Disclosure
+    S4 --> Disclosure
+    S5 --> Disclosure
+```
+
+</details>
+
+<details>
+<summary><strong>6. Incident Correlation (click to expand)</strong></summary>
+
+```mermaid
+flowchart LR
+    R1["ABB-001 Untrusted Input Influence"] --> Corr["Incident Correlation Engine (:8800)"]
+    R2["ABB-002 Multi-Hop Delegation Chain"] --> Corr
+    R3["ABB-003 Transitive Authority Mismatch"] --> Corr
+    R4["ABB-004 Destructive Sensitive Action"] --> Corr
+    Events["Canonical Run Events & Audit Corroboration"] --> Corr
+    Corr --> Verdict["Correlated Incident + Evidence Verdict (VERIFIED / PARTIAL / UNVERIFIED)"]
+    Verdict --> Explain["Deterministic Facts-Only Causal Explanation"]
+```
+
+</details>
+
+<details>
+<summary><strong>7. CLI and Dashboard Integration (Operator API v1) (click to expand)</strong></summary>
+
+```mermaid
+flowchart LR
+    Analyst["Security Analyst / CI Automation"] --> CLI["abbx CLI (Read-Only)"]
+    Browser["Investigator Browser"] --> UI["Next.js Console (:3000)"]
+    CLI -->|"X-ABBX-Operator-Token + Signed Cursor"| Proxy["GET /operator/v1/* Proxy (:3000) or Direct (:8000)"]
+    Proxy --> OpAuth["Operator Scope & Privilege-Boundary Guard"]
+    OpAuth -->|"Cursor Keyset SQL (No 200-Event Cap)"| PG[("PostgreSQL security_events")]
+    OpAuth -->|"X-AgentBB-Service-Identity: api-operator (GET Only)"| Engines["Graph, Detection, Incident & Swarm Engines"]
+    UI -->|"GET /api/dashboard"| Engines
+```
+
+</details>
+
+<details>
+<summary><strong>8. Evidence Verification Lifecycle (click to expand)</strong></summary>
+
+```mermaid
+stateDiagram-v2
+    [*] --> Ingested: Source Telemetry or OTel Span
+    Ingested --> DIRECT: Agent / SDK / OTel Observation
+    DIRECT --> PROVISIONAL_UNVERIFIED: Detection Without Independent Backend Audit
+    Ingested --> CORROBORATED: Matched Hash-Chained System-of-Record Audit
+    CORROBORATED --> VERIFIED: Confirmed State Mutation + Causal Path
+    PROVISIONAL_UNVERIFIED --> PARTIAL: Correlated Incident With Mixed or Uncorroborated Spans
+    VERIFIED --> VERIFIED_INCIDENT: Correlated Incident With Full Backend Corroboration
+    VERIFIED --> DERIVED: Swarm Analytical Graph Projections
+    PROVISIONAL_UNVERIFIED --> DERIVED: Swarm Analytical Graph Projections
+```
+
+</details>
+
+<details>
+<summary><strong>9. Proposed Phase 4 Runtime Defense Architecture (Proposed Roadmap — Not Active in v1.1.0)</strong></summary>
+
+> **Roadmap Label:** The diagram below illustrates the **proposed** Phase 4 Runtime Defense architecture under isolated research evaluation. Platform `v1.1.0` remains **observation-only by default** and does **not** perform live pre-execution tool blocking, agent isolation, or identity revocation.
+
+```mermaid
+flowchart LR
+    Agent["Agent Tool Call Request"] --> Envelope["Proposed Pre-Execution Action Envelope"]
+    Envelope --> Engine["Proposed ABBX Runtime Defense Engine"]
+    Policy["Versioned Policy Rules & Authority Scope"] --> Engine
+    Provenance["Evidence Confidence & Quorum Check"] --> Engine
+    Engine -->|"OBSERVE (v1.1.0 Default)"| LogOnly["Record Telemetry Only - Never Alter Execution"]
+    Engine -->|"SHADOW (Proposed Counterfactual)"| SimAudit["Record Simulated ALLOW / FLAG / REQUIRE_APPROVAL / BLOCK"]
+    Engine -.->|"APPROVAL / ENFORCE (Future Phase - Inactive)"| Boundary["Future Cooperative MCP / Gateway Interceptor"]
+```
+
+</details>
+
+For full architectural specifications, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ---
 
-## Verification Summary (CI vs. Local Validation)
+## Forensic Observability (`v1.1.0`) vs. Proposed Prevention Capabilities
 
-Agent Black Box distinguishes independently executed GitHub Actions CI checks from historical local staged test runs:
-
-| Verification Layer | Scope | Recorded Result |
+| Capability Domain | Implemented in `v1.0.0` / `v1.1.0` (Forensic & Observability) | Proposed Future Phase 4 (Not Active in `v1.1.0`) |
 | :--- | :--- | :--- |
-| **GitHub Actions CI (`Clean-host validation`)** | Fresh-host Docker Compose build & startup (`docker compose up --build`), live synthetic `Invoice 7281` acceptance (`14/14`), service unit test suites (`196` tests), dashboard fixture (`8/8`), Next.js production build, and Gitleaks scans (config + default rules) | **PASS** (independently executed on clean `ubuntu-latest` runners) |
-| **Historical Local Staged Validation (`v1.0.0-rc1`)** | Extended local Python test suites (`325` tests across core security, auth, Cloudflare Access JWT verifier, SQLite backup, preflight/secrets, swarm demo, dashboard structure, and all 10 service/app suites) | **325 PASS** (local staged validation prior to `v1.0.0-rc1`) |
+| **Default Operating Mode** | **Observation-only (`observe`)** — zero live action blocking | Opt-in `SHADOW` counterfactual evaluation, followed by future `APPROVAL` / `ENFORCE` |
+| **Telemetry & Canonical Store** | SQLite-spooled collector, OTel pre-spool sanitizer, PostgreSQL canonical `SecurityEvent` store | Pre-execution action envelopes with idempotency and replay binding |
+| **Causal & Authority Graphs** | Neo4j causal lineage + transitive authority mismatch detection (`ABB-001`..`ABB-004`) | Real-time pre-execution authority expiration and scope enforcement |
+| **Operator CLI & API** | Dedicated read-only `/operator/v1/*` API + cross-platform `abbx` CLI (`v0.2.0`) with cursor pagination and SHA-256 forensic export | Policy simulation reports, human approval queues, and emergency override audit trails |
+| **Containment Actions** | Optional single-tool synthetic demo evaluator (`accounting-mcp`, disabled by default) | Cooperative MCP gateway interception, delegation freeze, and scoped credential revocation |
 
 ---
 
-## Implemented Capabilities vs. Future Roadmap
+## Quick Start (Local Self-Hosted Backend + ABBX CLI)
 
-### Implemented Today (`v1.0.0`)
-- **Canonical Security Telemetry (`packages/schemas`, `packages/source_events`):** Durable SQLite-spooled collector (`:8400`) and normalizer (`:8500`) producing canonical `SecurityEvent` records stored in PostgreSQL (`:8000`).
-- **OpenTelemetry / OpenInference Adapter (Opt-In):** Pre-spool attribute sanitizer (`packages/source_events/otel_sanitizer.py`) and reusable `packages.agent_telemetry` helper (`AgentRunTracer`) that reject raw prompt/secret smuggling while mapping spans to canonical events (`ABB_COLLECTOR_ENABLE_OTEL_INGEST=true`, `ABB_NORMALIZER_ENABLE_OTEL_INGEST=true`).
-- **Causal & Authority Graph Projection (`services/graph-builder`, Neo4j):** Deterministic projection of `Task`, `Input`, `Agent`, `Tool`, `Identity`, `AuthorityGrant`, `Capability`, `ResourceScope`, and `Resource` nodes and edges.
-- **Deterministic Detection Rules (`services/detection-engine`):** `ABB-001` (untrusted external input influence), `ABB-002` (multi-hop delegation chain), `ABB-003` (authority/capability mismatch), and `ABB-004` (destructive action on sensitive resource), clearly distinguishing `VERIFIED` corroborated findings from `PROVISIONAL_UNVERIFIED` telemetry-only findings.
-- **Incident Correlation & Facts-Only Explanation (`services/incident-engine`):** Correlates detections into structured incidents with risk score, authority mismatch rating, evidence integrity verdict (`VERIFIED` / `PARTIAL` / `UNVERIFIED`), and deterministic facts-only explanations.
-- **Swarm Risk Assessment (`services/swarm-engine`):** Graph-based multi-agent delegation and authority-path risk analysis.
-- **Investigation Console (`apps/dashboard`):** Dark-mode Next.js 16 + React Flow (`@xyflow/react`) console with layered causal graph layout, authority graph view, timeline-to-graph highlighting, run discovery, and honest evidence-provenance badges.
-- **Synthetic Reference Demos:**
-  1. **Invoice 7281 MCP Demo** (`apps/demo-finance`, `services/accounting-mcp`, `services/accounting-backend`, `scripts/day14_demo.py`) — end-to-end corroborated destructive delete with hash-chained backend audit (`14/14` acceptance checks).
-  2. **Multi-Agent Swarm OTel Demo** (`examples/swarm_demo/`, `docs/demo/swarm-demo/`) — 18-event, 5-detection (`PROVISIONAL_UNVERIFIED`), 1-incident (`CRITICAL` / `PARTIAL`), 15-node / 21-edge causal graph scenario (`run_swarm_demo_001`).
-- **Security Hardening Primitives:** Per-service `X-AgentBB-Service-Token` middleware, collector `X-AgentBB-Collector-Token`, fail-closed Nginx ingress overlay (`docker-compose.production.yml`), optional Cloudflare Access RS256 JWT verifier (`packages/cloudflare_access.py`), Gitleaks guardrail (`.gitleaks.toml`), and PostgreSQL/SQLite backup utilities.
-
-### Future Roadmap (Not Yet Implemented)
-- Built-in multi-tenant RBAC, tenant-scoped query isolation, and native browser SSO/OIDC login UI.
-- Optional opt-in runtime guardrails and human-in-the-loop approval policies (current release is **observation-only by default**).
-- Distributed message broker ingestion (Kafka/NATS) and horizontal multi-node clustering.
-- Native Cloud KMS / external secrets-manager integrations.
-
----
-
-## Version Compatibility
-
-| Component | Supported / Validated Version |
-| :--- | :--- |
-| **Docker Engine & Compose** | Docker Engine 24+ with Docker Compose v2 |
-| **Python Runtime** | Python 3.12+ (container base: `python:3.12-alpine`) |
-| **Node.js / Dashboard** | Node.js 22+ (`next@16.3.8`, `react@19.2.0`, `@xyflow/react@12.3.6`) |
-| **PostgreSQL** | PostgreSQL 16 (`postgres:16-alpine`) |
-| **Neo4j** | Neo4j 5 Community Edition (pinned digest in `docker-compose.yml`) |
-| **Observability (Optional)** | Prometheus, Alertmanager `v0.28.1`, Grafana `11.6.0` |
-
----
-
-## Quick Start (Local-Only)
-
-All services in `docker-compose.yml` bind exclusively to `127.0.0.1`.
+### 1. Start the Local Self-Hosted Stack (`127.0.0.1` Only)
 
 ```bash
-# 1. Create your local .env from the safe placeholder template
+# Copy safe local development placeholders
 cp .env.example .env
 
-# 2. Start the stack
-docker compose up --build -d
+# Build and start all services bound strictly to 127.0.0.1
+docker compose up --build -d --wait
 
-# 3. Open the Investigation Dashboard
-#    http://127.0.0.1:3000
+# Run the synthetic Invoice 7281 14-point acceptance scenario
+python3 scripts/day14_demo.py
+
+# Open the Next.js Investigation Console:
+# http://127.0.0.1:3000
 ```
 
-### Run the Synthetic Demos
+### 2. Install & Run ABBX CLI (`abbx-cli` v0.2.0)
 
-1. **Controlled Invoice 7281 Demo (14-point acceptance):**
-   ```bash
-   python3 scripts/day14_demo.py
-   ```
-2. **Multi-Agent Swarm OTel Demo (`run_swarm_demo_001`):**
-   Enable `ABB_COLLECTOR_ENABLE_OTEL_INGEST=true` and `ABB_NORMALIZER_ENABLE_OTEL_INGEST=true` in `.env`, restart `collector` and `normalizer`, and follow [docs/demo/swarm-demo/README.md](docs/demo/swarm-demo/README.md) or run `python3 examples/instrumented_otel_agent_mcp.py`.
-
-See [docs/INSTALLATION_AND_TROUBLESHOOTING.md](docs/INSTALLATION_AND_TROUBLESHOOTING.md) for detailed setup, core-only startup, backups, and troubleshooting.
-
----
-
-## ABBX CLI (`abbx-cli` v0.1.0 — Cross-Platform Terminal Client)
-
-`apps/cli` provides **`abbx`**, a lightweight, **read-only** Python 3.11+ terminal client for investigating runs, detections, incidents, causal graphs, and derived swarm signals, and exporting SHA-256 forensic evidence bundles.
-
-> **CLI vs. Backend & Compatibility Notes:**
-> - Installing `abbx-cli` installs **only** the terminal client (not the Docker backend stack).
-> - By default, `abbx` connects to a **local self-hosted** gateway (`http://127.0.0.1:3000`). Remote gateways require `https://` with TLS verification and operator credentials (`ABBX_BEARER_TOKEN` or `ABBX_CF_ACCESS_JWT`); invite-only ABBX AI hosted beta access remains separate from open-source availability.
-> - **Tested in CI:** Ubuntu LTS, Windows PowerShell, and macOS (`Python 3.11–3.13`). **Target pure-Python (`pipx` / `venv`) compatible:** Debian, Kali Linux, Arch Linux, and Windows WSL2 (`x86_64` & `ARM64`; dedicated distro CI planned). Never use `sudo pip`.
+> **CLI vs. Backend Distinction:** `./scripts/install-cli.sh` installs **only** the user-space `abbx` terminal client (via `pipx` or an isolated `~/.local/share/abbx-cli/venv` fallback, with zero `sudo` and zero shell-profile edits unless `--consent-modify-path` is passed). It does **not** install or modify Docker containers.
 
 ```bash
-# Install in an isolated user environment (no root / no sudo pip)
-pipx install ./apps/cli
-# Or inside a virtual environment:
-# python3 -m venv .venv-abbx && source .venv-abbx/bin/activate && pip install ./apps/cli
+# Linux (Ubuntu, Debian, Kali, Arch) & Windows WSL2 auditable local installer:
+./scripts/install-cli.sh
+
+# Or via pipx / virtual environment on Linux, macOS, or Windows PowerShell:
+# pipx install ./apps/cli
+
+# Authenticate against the dedicated Read-Only Operator API (/operator/v1/*)
+export ABBX_OPERATOR_TOKEN=operator_dev_readonly
 
 abbx init
 abbx status
-abbx runs list
+abbx doctor
+abbx runs list --all-pages
+abbx agents list --run-id run_invoice_001
+abbx events list --run-id run_invoice_001
+abbx detections list --run-id run_invoice_001
 abbx incidents list
 abbx investigate <INCIDENT_ID>
-abbx trace <RUN_ID>
-abbx swarm inspect <RUN_ID>
+abbx trace run_invoice_001
+abbx swarm inspect run_invoice_001
+abbx provenance inspect run_invoice_001
 abbx export incident <INCIDENT_ID> --output-dir ./abbx-exports
+
+# Upgrade or uninstall anytime (user-space only):
+# ./scripts/install-cli.sh --upgrade
+# ./scripts/uninstall-cli.sh
 ```
 
 Full CLI documentation:
-- [CLI Installation & Linux Distro Examples](docs/cli/INSTALLATION.md)
+- [CLI Installation & Linux/WSL Guide](docs/cli/INSTALLATION.md)
 - [Quickstart & Synthetic Investigation Walkthrough](docs/cli/QUICKSTART_AND_WALKTHROUGH.md)
-- [Command Reference, API Mapping & Exit Codes](docs/cli/COMMAND_REFERENCE.md)
-- [Configuration & Authentication Guide](docs/cli/CONFIGURATION_AND_AUTH.md)
+- [Command Reference, Operator API v1 Mapping & Exit Codes](docs/cli/COMMAND_REFERENCE.md)
+- [Configuration & Operator Authentication Guide](docs/cli/CONFIGURATION_AND_AUTH.md)
 - [CLI Security Model & Troubleshooting](docs/cli/SECURITY_AND_TROUBLESHOOTING.md)
 
 ---
 
-## Security, Contributing & License
+## Verified Compatibility Matrix
 
+| Component / Platform | Supported Version / Target | Verification Status |
+| :--- | :--- | :--- |
+| **Backend Stack (`docker-compose.yml`)** | Docker Engine 24+ / Compose v2, Python 3.12 (`alpine`), Node.js 22 (`next@16.3.8`), PostgreSQL 16, Neo4j 5 | **CI Tested** (`Clean-host validation` on `ubuntu-latest`) |
+| **ABBX CLI — Ubuntu LTS** | Python `3.11`, `3.12`, `3.13` (`x86_64`; pure-Python `ARM64` wheel) | **CI Tested** (`ABBX CLI Multi-OS Validation` + live Docker integration) |
+| **ABBX CLI — Windows PowerShell** | Python `3.11`, `3.12`, `3.13` (`x86_64`) | **Locally & CI Tested** (`windows-latest`) |
+| **ABBX CLI — macOS** | Python `3.11`, `3.12`, `3.13` (`ARM64` Apple Silicon / `x86_64`) | **CI Tested** (`macos-latest`) |
+| **ABBX CLI — Debian, Kali, Arch, WSL2** | Python `3.11+` (`pipx` / `venv` via `scripts/install-cli.sh`, PEP 668 compliant) | **Target Supported** (pure-Python wheel; dedicated per-distro runners planned) |
+
+---
+
+## Security Model, Contributing & License
+
+- **Least-Privilege Operator Authentication:** `/operator/v1/*` enforces dedicated read-only tokens (`ABB_OPERATOR_READ_TOKEN` / `ABB_OPERATOR_SCOPED_TOKENS_JSON`) and explicitly rejects internal microservice transport tokens (`service_dev_*`, `X-AgentBB-Service-Token`).
+- **Internal Microservice Isolation:** Internal engines (`:8400`–`:8900`) remain unexposed in `docker-compose.production.yml` (`ports: !reset []`), verified statically by `scripts/check_production_exposure.py`.
 - **Observation-Only Default:** Automatic blocking is disabled by default (`ABB_CONTAINMENT_DEFAULT_MODE=observe`, `MCP_CONTAINMENT_MODE=disabled`).
-- **Local-Only Bindings:** Never expose port `3000` directly to the internet; `apps/dashboard` does not include built-in user authentication.
 - **Vulnerability Reporting:** See [SECURITY.md](SECURITY.md).
-- **Contributing:** See [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
-- **License & Third-Party Notices:** [LICENSE](LICENSE) (Apache License 2.0) and [NOTICE](NOTICE).
+- **Contributing & Governance:** See [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+- **License & Notices:** [LICENSE](LICENSE) (Apache License 2.0) and [NOTICE](NOTICE).

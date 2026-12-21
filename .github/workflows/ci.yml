@@ -1,7 +1,9 @@
 name: Clean-host validation
 on:
   push:
-    branches: [main]
+    branches:
+      - main
+      - feature/v1.1.0-integration
   pull_request:
   workflow_dispatch:
 permissions:
@@ -19,10 +21,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Validate local configuration
+      - name: Validate local configuration and static exposure boundaries
         run: |
           cp .env.example .env
           python3 scripts/preflight_config.py --env-file .env.example
+          python3 scripts/check_production_exposure.py
           docker compose config -q
       - name: Build and start clean stack
         run: docker compose up --build -d --wait --wait-timeout 300
@@ -33,6 +36,16 @@ jobs:
           done
       - name: Synthetic invoice acceptance
         run: python3 scripts/day14_demo.py
+      - name: Live ABBX CLI installer and Operator API v1 integration check
+        run: |
+          bash scripts/install-cli.sh --dry-run
+          bash scripts/install-cli.sh --method venv --venv-dir "$RUNNER_TEMP/abbx-venv" --bin-dir "$RUNNER_TEMP/abbx-bin"
+          python3 scripts/verify_live_cli_integration.py \
+            --abbx-bin "$RUNNER_TEMP/abbx-bin/abbx" \
+            --base-url "http://127.0.0.1:3000" \
+            --operator-token "operator_dev_readonly"
+          bash scripts/uninstall-cli.sh --venv-dir "$RUNNER_TEMP/abbx-venv" --bin-dir "$RUNNER_TEMP/abbx-bin"
+          test ! -e "$RUNNER_TEMP/abbx-bin/abbx"
       - name: Dashboard fixture check
         working-directory: apps/dashboard
         run: node scripts/verify-dashboard-fixture.mjs

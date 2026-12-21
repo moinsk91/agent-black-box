@@ -1,6 +1,6 @@
-# ABBX CLI (`abbx-cli` v0.1.0) — Cross-Platform Installation Guide
+# ABBX CLI (`abbx-cli` v0.2.0) — Cross-Platform Installation Guide
 
-**Package:** `abbx-cli` (`v0.1.0`) · **Executable:** `abbx` (`python -m abbx_cli`) · **License:** Apache License 2.0
+**Package:** `abbx-cli` (`v0.2.0`) · **Executable:** `abbx` (`python -m abbx_cli`) · **License:** Apache License 2.0
 
 > **CLI vs. Backend Distinction:**
 > - **ABBX CLI (`apps/cli`)** is a lightweight, read-only Python terminal client. Installing `abbx-cli` does **not** install or start Docker, PostgreSQL, Neo4j, or the Agent Black Box backend services.
@@ -22,7 +22,31 @@
 
 ---
 
-## 2. Linux Installation Examples (PEP 668 Safe — No `sudo pip`)
+## 2. Simplified Auditable Linux & WSL Installer (`scripts/install-cli.sh`)
+
+For Ubuntu, Debian, Kali Linux, Arch Linux, and Windows WSL2, Agent Black Box `v1.1.0` includes an auditable, local-source installer and uninstaller:
+
+```bash
+# Inspect planned installation without modifying your system
+./scripts/install-cli.sh --dry-run
+
+# Install in user space (auto-selects pipx if available, otherwise ~/.local/share/abbx-cli/venv)
+./scripts/install-cli.sh
+
+# Upgrade from a newer local checkout
+./scripts/install-cli.sh --upgrade
+
+# Uninstall user-space CLI cleanly (leaves Docker backend & config.toml untouched)
+./scripts/uninstall-cli.sh
+```
+
+**Installer Safety Guarantees:**
+- Never invokes `sudo` and refuses execution as `root` (`UID 0`).
+- Installs strictly from local checked-out `./apps/cli` (zero remote `curl | sh` execution).
+- Never modifies `~/.bashrc`, `~/.zshrc`, or `~/.profile` unless `--consent-modify-path` is explicitly passed.
+- Never modifies firewall rules, DNS settings, or existing Docker containers/volumes.
+
+## 3. Manual Linux Installation Examples (PEP 668 Safe — No `sudo pip`)
 
 Modern Ubuntu (23.04+), Debian (12+), Kali Linux, and Arch Linux enforce **PEP 668 (`externally-managed-environment`)**. Use `pipx` (recommended for global user CLI access) or an isolated `venv`:
 
@@ -99,8 +123,8 @@ python -m abbx_cli version
 
 ## 5. Offline Wheel Installation (Air-Gapped / Security Lab Hosts)
 
-If installing from built release artifacts (`abbx_cli-0.1.0-py3-none-any.whl`) after verifying `SHA256SUMS.txt`:
+If installing from built release artifacts (`abbx_cli-0.2.0-py3-none-any.whl`) after verifying `SHA256SUMS.txt`:
 ```bash
 sha256sum -c SHA256SUMS.txt
-pipx install ./abbx_cli-0.1.0-py3-none-any.whl
+pipx install ./abbx_cli-0.2.0-py3-none-any.whl
 ```

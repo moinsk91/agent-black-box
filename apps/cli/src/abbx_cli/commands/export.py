@@ -267,7 +267,7 @@ def _write_forensic_bundle(
         "subject_id": subject_id,
         "run_id": run_id,
         "gateway_base_url": config.base_url,
-        "contract_endpoint": "/api/dashboard",
+        "contract_endpoint": str(redacted_payload.get("contractEndpoint") or "/api/dashboard"),
         "data_state": redacted_payload.get("dataState"),
         "has_correlated_incident": real_inc,
         "incident_id": inc.get("incident_id") if inc else None,
@@ -351,7 +351,35 @@ def execute_export_run(
     overwrite: bool = False,
 ) -> dict[str, Any]:
     validated_run = validate_identifier(run_id, field_name="run_id")
-    payload = client.fetch_dashboard_data(run_id=validated_run, resource_id=resource_id)
+    if client.supports_operator_api():
+        events, _ = client.list_operator_events(run_id=validated_run, limit=200, all_pages=True)
+        detections, _ = client.list_operator_detections(run_id=validated_run, limit=200, all_pages=True)
+        incidents, _ = client.list_operator_incidents(run_id=validated_run, limit=50)
+        cgraph = client.get_operator_causal_graph(validated_run, resource_id=resource_id)
+        provenance = client.get_operator_provenance(validated_run)
+        first_inc = dict(incidents[0]) if incidents else None
+        if first_inc is not None and "timeline" not in first_inc:
+            first_inc["timeline"] = events
+        payload: dict[str, Any] = {
+            "runId": validated_run,
+            "dataState": "ok",
+            "contractEndpoint": "/operator/v1",
+            "incident": first_inc
+            or {
+                "incident_id": f"inc_none_{validated_run}",
+                "isSynthesized": True,
+                "timeline": events,
+            },
+            "isSynthesizedIncident": first_inc is None,
+            "detections": detections,
+            "graph": {
+                "nodes": cgraph.get("nodes") or [],
+                "edges": cgraph.get("edges") or [],
+            },
+            "telemetryProvenance": provenance,
+        }
+    else:
+        payload = client.fetch_dashboard_data(run_id=validated_run, resource_id=resource_id)
     bundle_dir = _resolve_safe_export_dir(output_dir, f"run-{validated_run}", overwrite=overwrite)
     summary = _write_forensic_bundle(
         target_dir=bundle_dir,

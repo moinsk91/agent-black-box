@@ -2,13 +2,7 @@
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
 
-"""Bounded live polling monitors (`abbx events watch`, `abbx incidents watch`).
-
-Note: Agent Black Box v1.0.0 does not expose SSE or WebSocket endpoints. These
-commands use rate-bounded HTTP polling with stable-ID deduplication, bounded
-exponential backoff on transient errors, immediate fail-closed exit on auth errors,
-and graceful Ctrl+C termination.
-"""
+"""Bounded live polling monitors (`abbx events watch`, `abbx incidents watch`)."""
 
 from __future__ import annotations
 
@@ -94,7 +88,7 @@ def run_bounded_watch(
 
     out.emit_notice(
         f"Watching {kind} via bounded HTTP polling (interval={interval:.1f}s, max_failures={max_failures}). "
-        "SSE/WebSocket streaming is not exposed by Agent Black Box v1.0.0. Press Ctrl+C to stop."
+        "SSE/WebSocket streaming is not exposed by Agent Black Box. Press Ctrl+C to stop."
     )
 
     seen_ids: OrderedDict[str, None] = OrderedDict()
@@ -105,13 +99,22 @@ def run_bounded_watch(
     try:
         while True:
             try:
-                payloads = client.iter_target_run_payloads(run_id=run_id)
-                if kind == "events":
-                    records = collect_timeline_events(payloads)[-limit:]
-                    id_field = "event_id"
+                if client.supports_operator_api():
+                    if kind == "events":
+                        records, _ = client.list_operator_events(run_id=run_id, limit=min(limit, 200))
+                        records = list(reversed(records))
+                        id_field = "event_id"
+                    else:
+                        records, _ = client.list_operator_incidents(run_id=run_id, limit=min(limit, 200))
+                        id_field = "incident_id"
                 else:
-                    records = collect_real_incidents(payloads)[:limit]
-                    id_field = "incident_id"
+                    payloads = client.iter_target_run_payloads(run_id=run_id)
+                    if kind == "events":
+                        records = collect_timeline_events(payloads)[-limit:]
+                        id_field = "event_id"
+                    else:
+                        records = collect_real_incidents(payloads)[:limit]
+                        id_field = "incident_id"
 
                 consecutive_failures = 0
                 polls_completed += 1
@@ -127,7 +130,6 @@ def run_bounded_watch(
                     _emit_watch_batch(out, kind=kind, records=fresh)
 
             except AbbxError as exc:
-                # Never retry authentication or usage/validation failures
                 if exc.exit_code in {EXIT_AUTH_ERROR, EXIT_USAGE_OR_VALIDATION}:
                     raise
                 consecutive_failures += 1

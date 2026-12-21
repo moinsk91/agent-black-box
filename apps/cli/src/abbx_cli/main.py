@@ -17,6 +17,7 @@ from abbx_cli.client import AbbxClient
 from abbx_cli.commands.export import execute_export_incident, execute_export_run
 from abbx_cli.commands.forensics import (
     execute_investigate,
+    execute_provenance_inspect,
     execute_swarm_inspect,
     execute_trace,
 )
@@ -47,7 +48,7 @@ from abbx_cli.output import OutputContext, OutputFormat
 app = typer.Typer(
     name="abbx",
     help=(
-        "ABBX CLI — Read-only security forensics, causal graph tracing, and "
+        "ABBX CLI — Read-only security forensics, causal graph tracing, evidence provenance, and "
         "multi-agent incident investigation for Agent Black Box (ABBX AI)."
     ),
     no_args_is_help=True,
@@ -55,12 +56,13 @@ app = typer.Typer(
 )
 
 config_app = typer.Typer(help="Inspect ABBX CLI configuration (credentials redacted).", no_args_is_help=True)
-agents_app = typer.Typer(help="Inspect observed AI agents from causal graphs and timelines.", no_args_is_help=True)
+agents_app = typer.Typer(help="Inspect observed AI agents from telemetry and causal graphs.", no_args_is_help=True)
 runs_app = typer.Typer(help="Discover and inspect observed agent execution runs.", no_args_is_help=True)
 events_app = typer.Typer(help="List, inspect, and watch observed security events.", no_args_is_help=True)
 detections_app = typer.Typer(help="List security detections with verification status.", no_args_is_help=True)
 incidents_app = typer.Typer(help="List, inspect, and watch correlated security incidents.", no_args_is_help=True)
 swarm_app = typer.Typer(help="Inspect derived multi-agent swarm behavioral signals.", no_args_is_help=True)
+provenance_app = typer.Typer(help="Inspect canonical evidence provenance and integrity ledgers.", no_args_is_help=True)
 export_app = typer.Typer(help="Export forensic evidence bundles with SHA-256 manifests.", no_args_is_help=True)
 
 app.add_typer(config_app, name="config")
@@ -70,6 +72,7 @@ app.add_typer(events_app, name="events")
 app.add_typer(detections_app, name="detections")
 app.add_typer(incidents_app, name="incidents")
 app.add_typer(swarm_app, name="swarm")
+app.add_typer(provenance_app, name="provenance")
 app.add_typer(export_app, name="export")
 
 
@@ -232,7 +235,7 @@ def cmd_status(
         help="When targeting loopback, also probe unauthenticated local service /health ports.",
     ),
 ) -> None:
-    """Check live Agent Black Box gateway status and discovered run state."""
+    """Check live Agent Black Box gateway status, Operator API components, and discovered run state."""
     st = _state(ctx)
 
     def _run() -> None:
@@ -245,7 +248,7 @@ def cmd_status(
 
 @app.command("doctor")
 def cmd_doctor(ctx: typer.Context) -> None:
-    """Run local runtime, configuration, TLS transport, and gateway diagnostics."""
+    """Run local runtime, configuration, TLS transport, and Operator API diagnostics."""
     st = _state(ctx)
 
     def _run() -> None:
@@ -261,6 +264,11 @@ def cmd_doctor(ctx: typer.Context) -> None:
 @runs_app.command("list")
 def cmd_runs_list(
     ctx: typer.Context,
+    agent_id: str | None = typer.Option(None, "--agent-id", help="Filter runs by observed agent ID (Operator API v1)."),
+    since: str | None = typer.Option(None, "--since", help="ISO-8601 start timestamp filter (Operator API v1)."),
+    until: str | None = typer.Option(None, "--until", help="ISO-8601 end timestamp filter (Operator API v1)."),
+    cursor: str | None = typer.Option(None, "--cursor", help="Signed pagination cursor (Operator API v1)."),
+    all_pages: bool = typer.Option(False, "--all-pages", help="Fetch all historical pages (Operator API v1)."),
     limit: int = typer.Option(50, "--limit", help="Maximum runs to return (1-500)."),
     offset: int = typer.Option(0, "--offset", help="Pagination offset (>= 0)."),
 ) -> None:
@@ -270,7 +278,17 @@ def cmd_runs_list(
     def _run() -> None:
         client, _cfg, _auth = st.make_client()
         with client:
-            execute_runs_list(st.out, client, limit=limit, offset=offset)
+            execute_runs_list(
+                st.out,
+                client,
+                agent_id=agent_id,
+                since=since,
+                until=until,
+                cursor=cursor,
+                all_pages=all_pages,
+                limit=limit,
+                offset=offset,
+            )
 
     _guard(st, _run)
 
@@ -279,16 +297,30 @@ def cmd_runs_list(
 def cmd_agents_list(
     ctx: typer.Context,
     run_id: str | None = typer.Option(None, "--run-id", help="Filter to a specific run ID."),
+    since: str | None = typer.Option(None, "--since", help="ISO-8601 start timestamp filter (Operator API v1)."),
+    until: str | None = typer.Option(None, "--until", help="ISO-8601 end timestamp filter (Operator API v1)."),
+    cursor: str | None = typer.Option(None, "--cursor", help="Signed pagination cursor (Operator API v1)."),
+    all_pages: bool = typer.Option(False, "--all-pages", help="Fetch all historical pages (Operator API v1)."),
     limit: int = typer.Option(50, "--limit", help="Maximum agents to return (1-500)."),
     offset: int = typer.Option(0, "--offset", help="Pagination offset (>= 0)."),
 ) -> None:
-    """List AI agents observed in causal graphs and run timelines."""
+    """List AI agents observed in telemetry and causal graphs."""
     st = _state(ctx)
 
     def _run() -> None:
         client, _cfg, _auth = st.make_client()
         with client:
-            execute_agents_list(st.out, client, run_id=run_id, limit=limit, offset=offset)
+            execute_agents_list(
+                st.out,
+                client,
+                run_id=run_id,
+                since=since,
+                until=until,
+                cursor=cursor,
+                all_pages=all_pages,
+                limit=limit,
+                offset=offset,
+            )
 
     _guard(st, _run)
 
@@ -297,6 +329,16 @@ def cmd_agents_list(
 def cmd_events_list(
     ctx: typer.Context,
     run_id: str | None = typer.Option(None, "--run-id", help="Filter events to a specific run ID."),
+    agent_id: str | None = typer.Option(None, "--agent-id", help="Filter events by agent ID (Operator API v1)."),
+    event_type: str | None = typer.Option(
+        None,
+        "--event-type",
+        help="Filter by canonical event type (Operator API v1).",
+    ),
+    since: str | None = typer.Option(None, "--since", help="ISO-8601 start timestamp filter (Operator API v1)."),
+    until: str | None = typer.Option(None, "--until", help="ISO-8601 end timestamp filter (Operator API v1)."),
+    cursor: str | None = typer.Option(None, "--cursor", help="Signed pagination cursor (Operator API v1)."),
+    all_pages: bool = typer.Option(False, "--all-pages", help="Fetch all historical pages (Operator API v1)."),
     limit: int = typer.Option(100, "--limit", help="Maximum events to return (1-500)."),
     offset: int = typer.Option(0, "--offset", help="Pagination offset (>= 0)."),
 ) -> None:
@@ -306,7 +348,19 @@ def cmd_events_list(
     def _run() -> None:
         client, _cfg, _auth = st.make_client()
         with client:
-            execute_events_list(st.out, client, run_id=run_id, limit=limit, offset=offset)
+            execute_events_list(
+                st.out,
+                client,
+                run_id=run_id,
+                agent_id=agent_id,
+                event_type=event_type,
+                since=since,
+                until=until,
+                cursor=cursor,
+                all_pages=all_pages,
+                limit=limit,
+                offset=offset,
+            )
 
     _guard(st, _run)
 
@@ -362,6 +416,11 @@ def cmd_detections_list(
     ctx: typer.Context,
     run_id: str | None = typer.Option(None, "--run-id", help="Filter detections to a specific run ID."),
     severity: str | None = typer.Option(None, "--severity", help="Filter by severity (CRITICAL, HIGH, MEDIUM, LOW)."),
+    rule_id: str | None = typer.Option(None, "--rule-id", help="Filter by detection rule ID (Operator API v1)."),
+    since: str | None = typer.Option(None, "--since", help="ISO-8601 start timestamp filter (Operator API v1)."),
+    until: str | None = typer.Option(None, "--until", help="ISO-8601 end timestamp filter (Operator API v1)."),
+    cursor: str | None = typer.Option(None, "--cursor", help="Signed pagination cursor (Operator API v1)."),
+    all_pages: bool = typer.Option(False, "--all-pages", help="Fetch all historical pages (Operator API v1)."),
     limit: int = typer.Option(100, "--limit", help="Maximum detections to return (1-500)."),
     offset: int = typer.Option(0, "--offset", help="Pagination offset (>= 0)."),
 ) -> None:
@@ -371,7 +430,19 @@ def cmd_detections_list(
     def _run() -> None:
         client, _cfg, _auth = st.make_client()
         with client:
-            execute_detections_list(st.out, client, run_id=run_id, severity=severity, limit=limit, offset=offset)
+            execute_detections_list(
+                st.out,
+                client,
+                run_id=run_id,
+                severity=severity,
+                rule_id=rule_id,
+                since=since,
+                until=until,
+                cursor=cursor,
+                all_pages=all_pages,
+                limit=limit,
+                offset=offset,
+            )
 
     _guard(st, _run)
 
@@ -381,6 +452,11 @@ def cmd_incidents_list(
     ctx: typer.Context,
     run_id: str | None = typer.Option(None, "--run-id", help="Filter incidents to a specific run ID."),
     severity: str | None = typer.Option(None, "--severity", help="Filter by severity (CRITICAL, HIGH, MEDIUM, LOW)."),
+    status: str | None = typer.Option(None, "--status", help="Filter by incident status (Operator API v1)."),
+    since: str | None = typer.Option(None, "--since", help="ISO-8601 start timestamp filter (Operator API v1)."),
+    until: str | None = typer.Option(None, "--until", help="ISO-8601 end timestamp filter (Operator API v1)."),
+    cursor: str | None = typer.Option(None, "--cursor", help="Signed pagination cursor (Operator API v1)."),
+    all_pages: bool = typer.Option(False, "--all-pages", help="Fetch all historical pages (Operator API v1)."),
     limit: int = typer.Option(50, "--limit", help="Maximum incidents to return (1-500)."),
     offset: int = typer.Option(0, "--offset", help="Pagination offset (>= 0)."),
 ) -> None:
@@ -390,7 +466,19 @@ def cmd_incidents_list(
     def _run() -> None:
         client, _cfg, _auth = st.make_client()
         with client:
-            execute_incidents_list(st.out, client, run_id=run_id, severity=severity, limit=limit, offset=offset)
+            execute_incidents_list(
+                st.out,
+                client,
+                run_id=run_id,
+                severity=severity,
+                status=status,
+                since=since,
+                until=until,
+                cursor=cursor,
+                all_pages=all_pages,
+                limit=limit,
+                offset=offset,
+            )
 
     _guard(st, _run)
 
@@ -487,6 +575,22 @@ def cmd_swarm_inspect(
         client, _cfg, _auth = st.make_client()
         with client:
             execute_swarm_inspect(st.out, client, run_id=run_id)
+
+    _guard(st, _run)
+
+
+@provenance_app.command("inspect")
+def cmd_provenance_inspect(
+    ctx: typer.Context,
+    run_id: str = typer.Argument(..., help="Agent execution run ID to inspect."),
+) -> None:
+    """Inspect canonical evidence provenance, trace/span IDs, and integrity ledger for RUN_ID."""
+    st = _state(ctx)
+
+    def _run() -> None:
+        client, _cfg, _auth = st.make_client()
+        with client:
+            execute_provenance_inspect(st.out, client, run_id=run_id)
 
     _guard(st, _run)
 

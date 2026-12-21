@@ -1,4 +1,5 @@
-from fastapi import Depends, FastAPI, HTTPException, Query, status
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
+from fastapi.responses import JSONResponse
 from packages.observability import install_observability
 from packages.internal_auth import (
     InternalServiceAuthMiddleware,
@@ -12,11 +13,13 @@ from packages.schemas import SecurityEvent
 
 from .dependencies import check_neo4j, check_postgres, get_event_store
 from .event_store import DuplicateEventError, EventStore
+from .operator_api import router as operator_router
+from .operator_auth import OperatorAPIError
 
 app = FastAPI(
     title="Agent Black Box API",
-    version="0.3.0",
-    description="Security-grade causal flight recorder for autonomous AI agents.",
+    version="1.1.0",
+    description="Security-grade causal flight recorder and read-only operator API for autonomous AI agents.",
 )
 
 install_observability(app, service_name="api")
@@ -31,11 +34,29 @@ app.add_middleware(
 
 app.add_middleware(
     ProcessLocalRateLimitMiddleware,
-    protected_prefixes=("/v1/",),
+    protected_prefixes=("/v1/", "/operator/v1/"),
     max_requests=60,
     window_seconds=60,
     max_buckets=4096,
 )
+
+
+@app.exception_handler(OperatorAPIError)
+async def _handle_operator_api_error(_request: Request, exc: OperatorAPIError) -> JSONResponse:
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={
+            "error": {
+                "code": exc.code,
+                "message": exc.message,
+                "details": exc.details,
+            }
+        },
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+app.include_router(operator_router)
 
 
 @app.get("/")

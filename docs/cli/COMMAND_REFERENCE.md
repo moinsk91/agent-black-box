@@ -11,7 +11,7 @@
 | `--format, -f` | `table` | Output format: `table`, `json`, `jsonl`, or `csv`. |
 | `--no-color` | `false` | Disable all ANSI color codes and Rich terminal styling. |
 | `--non-interactive` | `false` | Disable terminal detection/animations for CI & scripts. |
-| `--version, -V` | — | Print `abbx-cli 0.1.0` and exit `0`. |
+| `--version, -V` | — | Print `abbx-cli 0.2.0` and exit `0`. |
 
 **`stdout` vs. `stderr` Contract:**
 - `stdout` receives **only** requested command output (`table`, `json`, `jsonl`, `csv`).
@@ -19,41 +19,40 @@
 
 ---
 
-## 2. Implemented Commands (`v0.1.0`) & Verified API Mapping
+## 2. Implemented Commands (`v0.2.0`) & Verified Operator API v1 Mapping
 
-All read-only queries execute against the verified `GET /api/dashboard` operator gateway (`?prefer_live_empty=true`, plus optional unauthenticated loopback `/health` checks on `127.0.0.1`). **No internal service tokens (`X-AgentBB-Service-Token`) or direct database connections are used.**
+When connected to an Agent Black Box `v1.1.0` gateway, `abbx` automatically discovers `GET /operator/v1/capabilities` and executes against the dedicated read-only `/operator/v1/*` endpoints (with cursor pagination via `--cursor` and `--all-pages`, removing the legacy 200-event discovery cap). When connected to a `v1.0.0` gateway (`HTTP 404` on `/operator/v1/capabilities`), `abbx` transparently falls back to `GET /api/dashboard`.
 
-| Command | Verified Backend Contract | Output Formats | Notes & Boundaries |
+| Command | Primary `v1.1.0` Contract (`v1.0.0` Fallback) | Output Formats | Notes & Boundaries |
 | :--- | :--- | :--- | :--- |
-| `abbx version` | Local package metadata | `table`, `json`, `jsonl`, `csv` | Reports CLI `0.1.0`, baseline `v1.0.0`, target `v1.1.0`, Python, OS, arch. |
+| `abbx version` | Local package metadata | `table`, `json`, `jsonl`, `csv` | Reports CLI `0.2.0`, baseline `v1.0.0`, target `v1.1.0`, Python, OS, arch. |
 | `abbx init [--force]` | Local user `config.toml` | `table`, `json`, `jsonl` | Writes secret-free `config.toml` (`0600` on POSIX); refuses overwrite unless `--force`. |
 | `abbx config show` | Local config + env/keyring | `table`, `json`, `jsonl` | Redacts all credential fields (`[SET (redacted)]` / `[NOT SET]`). |
-| `abbx status` | `GET /api/dashboard` (+ optional `127.0.0.1` `/health`) | `table`, `json`, `jsonl` | Rejects offline `demo_fixture` fallback if live backend is down. |
-| `abbx doctor` | Runtime + TLS + `GET /api/dashboard` | `table`, `json`, `jsonl`, `csv` | Exits `0` when all checks pass, `5` if live gateway check fails. |
-| `abbx runs list` | `GET /api/dashboard` -> `availableRuns` | `table`, `json`, `jsonl`, `csv` | Discovered from recent 200 canonical events; supports `--limit` / `--offset`. |
-| `abbx agents list` | `GET /api/dashboard` -> `graph.nodes` (`Agent`) + `timeline.actor` | `table`, `json`, `jsonl`, `csv` | Derived from observed runs (`v1.0.0` has no standalone `/v1/agents` catalog). |
-| `abbx events list` | `GET /api/dashboard` -> `incident.timeline` | `table`, `json`, `jsonl`, `csv` | Preserves `DIRECT`/`CORROBORATED` and `verified`/`unverified` integrity. |
-| `abbx events get EVENT_ID` | `GET /api/dashboard` -> `incident.timeline` | `table`, `json`, `jsonl`, `csv` | Scoped by `--run-id` or recent discovered runs. |
-| `abbx events watch` | Bounded HTTP polling (`GET /api/dashboard`) | `table`, `json`, `jsonl`, `csv` | Interval `2.0`–`300.0s`, deduplicates by `event_id`, bounded backoff, `Ctrl+C` safe. |
-| `abbx detections list` | `GET /api/dashboard` -> `detections` | `table`, `json`, `jsonl`, `csv` | Preserves `PROVISIONAL_UNVERIFIED` vs. `VERIFIED`; optional `--severity`. |
-| `abbx incidents list` | `GET /api/dashboard` -> `incident` | `table`, `json`, `jsonl`, `csv` | Filters out synthesized zero-incident placeholders (`isSynthesizedIncident`). |
-| `abbx incidents get INCIDENT_ID` | `GET /api/dashboard` -> `incident` | `table`, `json`, `jsonl`, `csv` | Returns correlated incident fields (`--run-id` optional). |
-| `abbx incidents watch` | Bounded HTTP polling (`GET /api/dashboard`) | `table`, `json`, `jsonl`, `csv` | Deduplicates by `incident_id`, bounded backoff, `Ctrl+C` safe. |
-| `abbx investigate INCIDENT_ID` | `GET /api/dashboard` -> `incident` + `explanation` + `detections` | `table`, `json`, `jsonl` | Full analyst dossier with provisional evidence & observation-only disclosures. |
-| `abbx trace RUN_ID` | `GET /api/dashboard` -> `graph` + `authorityGraph` | `table`, `json`, `jsonl`, `csv` | Nodes, causal edges, authority graph, and evidence event IDs. |
-| `abbx swarm inspect RUN_ID` | `GET /api/dashboard` -> 13 derived swarm assessments | `table`, `json`, `jsonl`, `csv` | Labels all swarm signals `DERIVED (ANALYTICAL)`. |
-| `abbx export incident INCIDENT_ID` | `GET /api/dashboard` -> local bundle | `table`, `json`, `jsonl`, `csv` | Writes JSON, JSONL, CSV, `export-metadata.json`, `MANIFEST.sha256`. |
-| `abbx export run RUN_ID` | `GET /api/dashboard` -> local bundle | `table`, `json`, `jsonl`, `csv` | Writes JSON, JSONL, CSV, `export-metadata.json`, `MANIFEST.sha256`. |
+| `abbx status` | `GET /operator/v1/health` (`GET /api/dashboard`) | `table`, `json`, `jsonl` | Reports per-component liveness, scopes, and observation-only containment mode. |
+| `abbx doctor` | Runtime + TLS + `GET /operator/v1/health` | `table`, `json`, `jsonl`, `csv` | Exits `0` when all checks pass, `5` if live gateway check fails. |
+| `abbx runs list` | `GET /operator/v1/runs` (`availableRuns`) | `table`, `json`, `jsonl`, `csv` | Supports `--agent-id`, `--since`, `--until`, `--cursor`, `--all-pages` (no 200-event cap). |
+| `abbx agents list` | `GET /operator/v1/agents` (`graph.nodes` + `timeline`) | `table`, `json`, `jsonl`, `csv` | Lists observed agents across all telemetry with `--run-id`, `--since`, `--until`, `--cursor`. |
+| `abbx events list` | `GET /operator/v1/events` (`incident.timeline`) | `table`, `json`, `jsonl`, `csv` | Supports `--run-id`, `--agent-id`, `--event-type`, `--since`, `--until`, `--cursor`, `--all-pages`. |
+| `abbx events get EVENT_ID` | `GET /operator/v1/events/{id}` (`incident.timeline`) | `table`, `json`, `jsonl`, `csv` | Direct historical `SecurityEvent` lookup by `EVENT_ID` on `v1.1.0`. |
+| `abbx events watch` | Bounded HTTP polling (`/operator/v1/events`) | `table`, `json`, `jsonl`, `csv` | Interval `2.0`–`300.0s`, deduplicates by `event_id`, bounded backoff, `Ctrl+C` safe. |
+| `abbx detections list` | `GET /operator/v1/detections` (`detections`) | `table`, `json`, `jsonl`, `csv` | Preserves `PROVISIONAL_UNVERIFIED` vs. `VERIFIED`; supports `--severity`, `--rule-id`, `--cursor`. |
+| `abbx incidents list` | `GET /operator/v1/incidents` (`incident`) | `table`, `json`, `jsonl`, `csv` | Supports `--run-id`, `--severity`, `--status`, `--since`, `--until`, `--cursor`, `--all-pages`. |
+| `abbx incidents get INCIDENT_ID` | `GET /operator/v1/incidents/{id}` (`incident`) | `table`, `json`, `jsonl`, `csv` | Direct historical incident lookup without requiring `--run-id`. |
+| `abbx incidents watch` | Bounded HTTP polling (`/operator/v1/incidents`) | `table`, `json`, `jsonl`, `csv` | Deduplicates by `incident_id`, bounded backoff, `Ctrl+C` safe. |
+| `abbx investigate INCIDENT_ID` | `GET /operator/v1/incidents/{id}` + `detections` + `provenance` | `table`, `json`, `jsonl` | Full analyst dossier with facts-only explanation and evidence provenance disclosures. |
+| `abbx trace RUN_ID` | `GET /operator/v1/runs/{id}/causal-graph` + `authority-graph` | `table`, `json`, `jsonl`, `csv` | Causal graph, confirmed causal path, and transitive authority delegations/grants. |
+| `abbx swarm inspect RUN_ID` | `GET /operator/v1/runs/{id}/swarm` | `table`, `json`, `jsonl`, `csv` | Labels all swarm assessments `DERIVED` (`swarm_risk_score="Not scored"`). |
+| `abbx provenance inspect RUN_ID` | `GET /operator/v1/runs/{id}/provenance` (`v1.1.0` only) | `table`, `json`, `jsonl`, `csv` | Complete evidence class, integrity posture, trace/span count, and canonical event ledger. |
+| `abbx export incident INCIDENT_ID` | `/operator/v1/*` -> local forensic bundle | `table`, `json`, `jsonl`, `csv` | Writes JSON, JSONL, CSV, `export-metadata.json`, `MANIFEST.sha256`. |
+| `abbx export run RUN_ID` | `/operator/v1/*` -> local forensic bundle | `table`, `json`, `jsonl`, `csv` | Exports full paginated run events, detections, graph, provenance, and `MANIFEST.sha256`. |
 
 ---
 
-## 3. Unsupported / Deferred Capabilities (Target Platform `v1.1.0`)
+## 3. Intentional Boundaries & Non-Capabilities
 
-Because `abbx-cli v0.1.0` strictly honors `v1.0.0` backend boundaries without inventing routes or reusing internal service identities:
-1. **Direct Raw Event Store Pagination & Arbitrary Historical Lookup (`> 200` events without `--run-id`):** `apps/api` (`GET /v1/events`, `GET /v1/events/{id}`) currently authorizes only internal service identity `dashboard`. Dedicated read-only operator API tokens with server-side cursor pagination are planned for `v1.1.0`.
-2. **Global Standalone `/v1/agents`, `/v1/incidents`, and `/v1/detections` Catalogs:** `v1.0.0` indexes detections and incidents by `run_id`. `abbx` aggregates across discovered `availableRuns` (bounded by `max_discovered_runs`, default `10`).
-3. **Server-Sent Events (SSE) / WebSocket Streaming:** Not exposed by `v1.0.0`; `watch` commands use rate-bounded HTTP polling.
-4. **Mutating / Administrative Commands (Intentionally Omitted):** Event deletion, incident status mutation, containment policy toggling, and demo resets are excluded by security design.
+1. **Server-Sent Events (SSE) / WebSocket Streaming:** Not exposed by `v1.1.0`; `watch` commands use rate-bounded HTTP polling (`2.0`–`300.0s`).
+2. **Mutating / Administrative Commands (Omitted by Security Design):** Event deletion, incident mutation, live tool blocking, and demo resets are intentionally excluded from both `/operator/v1/*` and `abbx`.
+3. **Single-Tenant Scope:** Operator tokens authenticate read-only access for the configured deployment tenant; multi-tenant RBAC isolation is not claimed.
 
 ---
 

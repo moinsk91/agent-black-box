@@ -4,15 +4,20 @@ on:
   push:
     branches:
       - feature/abbx-cli
+      - feature/v1.1.0-integration
       - main
     paths:
       - "apps/cli/**"
       - "docs/cli/**"
+      - "scripts/install-cli.sh"
+      - "scripts/uninstall-cli.sh"
       - ".github/workflows/cli-ci.yml"
   pull_request:
     paths:
       - "apps/cli/**"
       - "docs/cli/**"
+      - "scripts/install-cli.sh"
+      - "scripts/uninstall-cli.sh"
       - ".github/workflows/cli-ci.yml"
 
 permissions:
@@ -82,7 +87,7 @@ jobs:
           "$ABBX" --format json version
           "$VP" -m abbx_cli --help
           "$VP" -m abbx_cli version
-          "$VP" -c "import importlib.metadata as m; meta = m.metadata('abbx-cli'); assert meta['Name'] == 'abbx-cli'; assert meta['Version'] == '0.1.0'"
+          "$VP" -c "import importlib.metadata as m; meta = m.metadata('abbx-cli'); assert meta['Name'] == 'abbx-cli'; assert meta['Version'] == '0.2.0'"
 
       - name: Validate clean sdist installation
         shell: bash
@@ -99,3 +104,19 @@ jobs:
           "$VP" -m pip install --no-cache-dir dist/*.tar.gz
           "$ABBX" --help
           "$ABBX" version
+
+      - name: Validate Linux shell installer and uninstaller (pipx + venv fallback)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          bash scripts/install-cli.sh --help >/dev/null
+          bash scripts/install-cli.sh --dry-run
+          ABBX_PYTHON="$(which python)" bash scripts/install-cli.sh --method venv --venv-dir "$RUNNER_TEMP/abbx-v" --bin-dir "$RUNNER_TEMP/abbx-b"
+          "$RUNNER_TEMP/abbx-b/abbx" --version
+          ABBX_PYTHON="$(which python)" bash scripts/install-cli.sh --method venv --upgrade --venv-dir "$RUNNER_TEMP/abbx-v" --bin-dir "$RUNNER_TEMP/abbx-b"
+          bash scripts/uninstall-cli.sh --venv-dir "$RUNNER_TEMP/abbx-v" --bin-dir "$RUNNER_TEMP/abbx-b"
+          test ! -e "$RUNNER_TEMP/abbx-b/abbx"
+          if command -v pipx >/dev/null 2>&1; then
+            ABBX_PYTHON="$(which python)" bash scripts/install-cli.sh --method pipx
+            bash scripts/uninstall-cli.sh
+          fi

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi import Depends, FastAPI, HTTPException, Query, status
 from packages.observability import install_observability
 from packages.internal_auth import (
     InternalServiceAuthMiddleware,
@@ -64,6 +64,31 @@ async def ingest_event(
         incidents_upserted=len(incidents),
         incident_ids=[incident.incident_id for incident in incidents],
     )
+
+@app.get("/v1/incidents")
+def list_incidents(
+    run_id: str | None = None,
+    severity: str | None = None,
+    status_filter: str | None = Query(default=None, alias="status"),
+    since: str | None = None,
+    until: str | None = None,
+    cursor_ts: str | None = None,
+    cursor_id: str | None = None,
+    limit: int = Query(default=50, ge=1, le=200),
+    store: IncidentStore = Depends(get_store),
+) -> dict[str, object]:
+    items, has_more = store.query_incidents(
+        run_id=run_id,
+        severity=severity,
+        status=status_filter,
+        since=since,
+        until=until,
+        cursor_last_seen=cursor_ts,
+        cursor_id=cursor_id,
+        limit=limit,
+    )
+    return {"incidents": items, "has_more": has_more}
+
 
 @app.get("/v1/runs/{run_id}/incidents", response_model=RunIncidentsResponse)
 def run_incidents(run_id: str, store: IncidentStore = Depends(get_store)) -> RunIncidentsResponse:

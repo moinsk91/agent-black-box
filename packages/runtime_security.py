@@ -10,6 +10,7 @@ _WEAK_VALUES = {
     "agentbb_dev",
     "collector_dev",
     "demo_reset_dev",
+    "operator_dev_readonly",
     "password",
     "changeme",
     "change_me",

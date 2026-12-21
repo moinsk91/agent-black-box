@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "abbx-cli"
-version = "0.1.0"
+version = "0.2.0"
 description = "Cross-platform security forensics and causal observability CLI for Agent Black Box (ABBX AI)."
 readme = "README.md"
 license = "Apache-2.0"
@@ -55,7 +55,7 @@ dev = [
 [project.urls]
 Homepage = "https://abbxai.com"
 Repository = "https://github.com/moinsk91/agent-black-box"
-Documentation = "https://github.com/moinsk91/agent-black-box/tree/feature/abbx-cli/docs/cli"
+Documentation = "https://github.com/moinsk91/agent-black-box/tree/feature/v1.1.0-integration/docs/cli"
 Issues = "https://github.com/moinsk91/agent-black-box/issues"
 
 [project.scripts]
