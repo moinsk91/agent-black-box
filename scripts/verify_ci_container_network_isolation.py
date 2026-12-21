@@ -38,8 +38,8 @@ def _run(cmd: list[str], *, check: bool = True) -> subprocess.CompletedProcess[s
 def _probe_http(container: str, url: str, headers: dict[str, str] | None = None) -> tuple[int, str]:
     hdr_json = json.dumps(headers or {})
     py_code = (
-        "import json, urllib.request, urllib.error, sys; "
-        f"req = urllib.request.Request({url!r}, headers=json.loads({hdr_json!r})); "
+        "import json, urllib.request, urllib.error\n"
+        f"req = urllib.request.Request({url!r}, headers=json.loads({hdr_json!r}))\n"
         "try:\n"
         "  r = urllib.request.urlopen(req, timeout=2.5)\n"
         "  print(r.status, r.read().decode('utf-8', 'replace'))\n"
@@ -56,6 +56,14 @@ def _probe_http(container: str, url: str, headers: dict[str, str] | None = None)
     except ValueError:
         code = 0
     return code, parts[1] if len(parts) > 1 else out
+
+
+def _container_ip(container: str, network: str) -> str:
+    proc = _run(
+        ["docker", "inspect", "-f", f"{{{{(index .NetworkSettings.Networks \"{network}\").IPAddress}}}}", container],
+        check=True,
+    )
+    return proc.stdout.strip()
 
 
 def main() -> int:

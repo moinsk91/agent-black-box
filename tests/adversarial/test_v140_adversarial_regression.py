@@ -76,7 +76,7 @@ def test_batch23_32_adversarial_security_scenarios_and_negative_controls():
         rbac.authorize(plat_p, required_scope="events:read", target_tenant_id="tenant_alpha")
 
     # S09–S13: Gateway boundary bypass, spoofed identity, forged sig, stale ts, session theft
-    gw = GatewayBoundaryAuthenticator(shared_secret="abbx_adv_secret_9876543210abcdef")
+    gw = GatewayBoundaryAuthenticator(shared_secret="test-boundary-signing-material")
     valid_h = gw.sign_backend_headers(tenant_id="tenant_alpha", verified_principal="agent:a1", session_id="s1", tool_name="read_doc")
     # S09: Direct backend call missing gateway headers
     assert gw.verify_backend_headers({})[0] is False

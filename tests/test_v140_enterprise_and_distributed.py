@@ -163,7 +163,7 @@ def test_batches_3_to_7_enterprise_identity_adapters_and_control_plane():
         resource_scope="entra:sp",
         requested_by="op:sec_admin",
         requested_role="CONTAINMENT_OPERATOR",
-        idempotency_key="idem_entra_sp1",
+        idempotency_key="op-entra-sp-001",
     )
     assert op_sp.status == IdentityOperationStatus.ACCEPTED_BY_PROVIDER
     assert cp.reconcile(
@@ -287,7 +287,7 @@ def test_batches_8_10_12_container_network_and_gateway_boundary():
     assert net.quarantine_workload_egress(tenant_id="tenant_alpha", workload_id="wl_t", caller_id="op:1", caller_role="CONTAINMENT_OPERATOR")["confirmed"] is True
     assert net.evaluate_egress_destination(tenant_id="tenant_alpha", workload_id="wl_t", destination="approved.synth:8080")["allowed"] is False
 
-    gw_auth = GatewayBoundaryAuthenticator(shared_secret="abbx_gw_secret_0123456789abcdef")
+    gw_auth = GatewayBoundaryAuthenticator(shared_secret="test-gateway-signing-material")
     hdrs = gw_auth.sign_backend_headers(
         tenant_id="tenant_alpha", verified_principal="agent:w1", session_id="s1", tool_name="read_doc"
     )

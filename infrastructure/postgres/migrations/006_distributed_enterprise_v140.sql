@@ -19,20 +19,20 @@ ON CONFLICT (tenant_id) DO NOTHING;
 -- Non-destructive additive tenant_id columns on existing v1.2/v1.3 defense tables
 ALTER TABLE IF EXISTS abb_defense_policies ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'tenant_default_eval';
 ALTER TABLE IF EXISTS abb_defense_policy_versions ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'tenant_default_eval';
-ALTER TABLE IF EXISTS abb_defense_authority_grants ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'tenant_default_eval';
+ALTER TABLE IF EXISTS abb_authority_grants ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'tenant_default_eval';
 ALTER TABLE IF EXISTS abb_defense_decisions ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'tenant_default_eval';
-ALTER TABLE IF EXISTS abb_defense_approvals ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'tenant_default_eval';
+ALTER TABLE IF EXISTS abb_defense_approval_requests ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'tenant_default_eval';
 ALTER TABLE IF EXISTS abb_defense_execution_leases ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'tenant_default_eval';
 ALTER TABLE IF EXISTS abb_defense_idempotency_ledger ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'tenant_default_eval';
 ALTER TABLE IF EXISTS abb_defense_containment_actions ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'tenant_default_eval';
-ALTER TABLE IF EXISTS abb_defense_evidence_refs ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'tenant_default_eval';
+ALTER TABLE IF EXISTS abb_defense_evidence_references ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'tenant_default_eval';
 ALTER TABLE IF EXISTS abb_execution_journal ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'tenant_default_eval';
 ALTER TABLE IF EXISTS abb_mcp_servers ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'tenant_default_eval';
 ALTER TABLE IF EXISTS abb_mcp_tool_bindings ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'tenant_default_eval';
 ALTER TABLE IF EXISTS abb_shadow_eval_runs ADD COLUMN IF NOT EXISTS tenant_id TEXT NOT NULL DEFAULT 'tenant_default_eval';
 
-CREATE INDEX IF NOT EXISTS idx_abb_decisions_tenant ON abb_defense_decisions (tenant_id, evaluated_at_utc DESC);
-CREATE INDEX IF NOT EXISTS idx_abb_grants_tenant ON abb_defense_authority_grants (tenant_id, agent_id);
+CREATE INDEX IF NOT EXISTS idx_abb_decisions_tenant ON abb_defense_decisions (tenant_id, created_at_utc DESC);
+CREATE INDEX IF NOT EXISTS idx_abb_grants_tenant ON abb_authority_grants (tenant_id, subject_identity_id);
 CREATE INDEX IF NOT EXISTS idx_abb_journal_tenant ON abb_execution_journal (tenant_id, updated_at_utc DESC);
 
 -- 2. Durable Tenant-Scoped Distributed Cache Generations (Batch 16)
