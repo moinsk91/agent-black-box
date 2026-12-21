@@ -52,8 +52,8 @@ def _run_cli(
     ]
     proc = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=45)
     if expect_code == 0 and proc.returncode == 5 and "rate_limited" in proc.stderr:
-        wait_s = 60 - (int(time.time()) % 60) + 2
-        print(f"    [rate-limit window rollover] HTTP 429 observed after burst; waiting {wait_s}s for next window...")
+        wait_s = 62
+        print(f"    [rate-limit sliding window] HTTP 429 observed after 60-request burst; waiting {wait_s}s for 60s sliding deque expiry...")
         time.sleep(wait_s)
         proc = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=45)
     if proc.returncode != expect_code:
@@ -73,8 +73,7 @@ def _fetch_dashboard_json(base_url: str, run_id: str) -> dict[str, Any]:
             return json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         if exc.code == 429:
-            wait_s = 60 - (int(time.time()) % 60) + 2
-            time.sleep(wait_s)
+            time.sleep(62)
             with urllib.request.urlopen(req, timeout=15) as resp:
                 assert resp.status == 200
                 return json.loads(resp.read().decode("utf-8"))
