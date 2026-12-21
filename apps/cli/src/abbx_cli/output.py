@@ -36,11 +36,21 @@ class OutputFormat(StrEnum):
 _ANSI_ESCAPE_RE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])")
 _CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
+_EXACT_SENSITIVE_KEYS = frozenset(
+    {
+        "authorization",
+        "proxy-authorization",
+        "proxy_authorization",
+        "x-authorization",
+    }
+)
+_NON_SECRET_BOOLEAN_KEYS = frozenset({"raw_secret_present", "secrets_stored"})
 _SENSITIVE_KEY_MARKERS = (
-    "authorization",
     "bearer",
     "cf-access-jwt",
     "cf_access_jwt",
+    "operator-token",
+    "operator_token",
     "service-token",
     "service_token",
     "collector-token",
@@ -49,7 +59,18 @@ _SENSITIVE_KEY_MARKERS = (
     "secret",
     "api_key",
     "apikey",
+    "access_token",
+    "refresh_token",
+    "private_key",
 )
+
+
+def _is_sensitive_credential_key(lowered_key: str) -> bool:
+    if lowered_key in _NON_SECRET_BOOLEAN_KEYS:
+        return False
+    if lowered_key in _EXACT_SENSITIVE_KEYS:
+        return True
+    return any(marker in lowered_key for marker in _SENSITIVE_KEY_MARKERS)
 
 
 def sanitize_terminal_text(value: Any, *, max_len: int = 2000) -> str:
@@ -76,9 +97,9 @@ def redact_record(obj: Any) -> Any:
         out: dict[str, Any] = {}
         for k, v in obj.items():
             key_str = sanitize_terminal_text(k, max_len=256)
-            low = key_str.lower()
-            if any(marker in low for marker in _SENSITIVE_KEY_MARKERS):
-                if v in {"[SET (redacted)]", "[NOT SET]", "[REDACTED]"}:
+            low = key_str.strip().lower()
+            if _is_sensitive_credential_key(low):
+                if isinstance(v, str) and v in {"[SET (redacted)]", "[NOT SET]", "[REDACTED]"}:
                     out[key_str] = v
                 else:
                     out[key_str] = "[REDACTED]"
