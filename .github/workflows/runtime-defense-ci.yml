@@ -52,6 +52,7 @@ jobs:
           python -m pip install \
             "fastapi>=0.115,<1.0" \
             "pydantic>=2.7,<3.0" \
+            "pydantic-settings>=2.0,<3.0" \
             "psycopg[binary]>=3.2,<4.0" \
             "httpx>=0.27,<1.0" \
             "prometheus-client>=0.20,<1.0" \
