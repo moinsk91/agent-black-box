@@ -14,6 +14,18 @@ import typer
 from abbx_cli import __version__
 from abbx_cli.auth import AuthCredentials
 from abbx_cli.client import AbbxClient
+from abbx_cli.commands.defense import (
+    execute_approvals_inspect,
+    execute_approvals_list,
+    execute_containment_inspect,
+    execute_containment_list,
+    execute_defense_decisions,
+    execute_defense_inspect,
+    execute_defense_metrics,
+    execute_defense_policies,
+    execute_defense_status,
+    execute_defense_watch,
+)
 from abbx_cli.commands.export import execute_export_incident, execute_export_run
 from abbx_cli.commands.forensics import (
     execute_investigate,
@@ -63,6 +75,18 @@ detections_app = typer.Typer(help="List security detections with verification st
 incidents_app = typer.Typer(help="List, inspect, and watch correlated security incidents.", no_args_is_help=True)
 swarm_app = typer.Typer(help="Inspect derived multi-agent swarm behavioral signals.", no_args_is_help=True)
 provenance_app = typer.Typer(help="Inspect canonical evidence provenance and integrity ledgers.", no_args_is_help=True)
+defense_app = typer.Typer(
+    help="Read-only runtime defense status, policy versions, shadow/synthetic decisions, and metrics.",
+    no_args_is_help=True,
+)
+approvals_app = typer.Typer(
+    help="Read-only inspection of runtime defense human approval requests and audit decisions.",
+    no_args_is_help=True,
+)
+containment_app = typer.Typer(
+    help="Read-only inspection of cooperative synthetic agent restrictions and delegation freezes.",
+    no_args_is_help=True,
+)
 export_app = typer.Typer(help="Export forensic evidence bundles with SHA-256 manifests.", no_args_is_help=True)
 
 app.add_typer(config_app, name="config")
@@ -73,6 +97,9 @@ app.add_typer(detections_app, name="detections")
 app.add_typer(incidents_app, name="incidents")
 app.add_typer(swarm_app, name="swarm")
 app.add_typer(provenance_app, name="provenance")
+app.add_typer(defense_app, name="defense")
+app.add_typer(approvals_app, name="approvals")
+app.add_typer(containment_app, name="containment")
 app.add_typer(export_app, name="export")
 
 
@@ -591,6 +618,246 @@ def cmd_provenance_inspect(
         client, _cfg, _auth = st.make_client()
         with client:
             execute_provenance_inspect(st.out, client, run_id=run_id)
+
+    _guard(st, _run)
+
+
+@defense_app.command("status")
+def cmd_defense_status(ctx: typer.Context) -> None:
+    """Display Runtime Defense operating mode, active policy version, and production lock status."""
+    st = _state(ctx)
+
+    def _run() -> None:
+        client, _cfg, _auth = st.make_client()
+        with client:
+            execute_defense_status(st.out, client)
+
+    _guard(st, _run)
+
+
+@defense_app.command("policies")
+def cmd_defense_policies(
+    ctx: typer.Context,
+    policy_id: str | None = typer.Option(None, "--policy-id", help="Optional policy ID filter."),
+) -> None:
+    """List persisted Runtime Defense policy versions, lifecycle states, and SHA-256 fingerprints."""
+    st = _state(ctx)
+
+    def _run() -> None:
+        client, _cfg, _auth = st.make_client()
+        with client:
+            execute_defense_policies(st.out, client, policy_id=policy_id)
+
+    _guard(st, _run)
+
+
+@defense_app.command("decisions")
+def cmd_defense_decisions(
+    ctx: typer.Context,
+    run_id: str | None = typer.Option(None, "--run-id", help="Filter decisions by run ID."),
+    agent_id: str | None = typer.Option(None, "--agent-id", help="Filter decisions by agent ID."),
+    mode: str | None = typer.Option(None, "--mode", help="Filter by mode (OBSERVE, SHADOW, APPROVAL, ENFORCE)."),
+    decision: str | None = typer.Option(
+        None,
+        "--decision",
+        help="Filter by verdict (ALLOW, FLAG, REQUIRE_APPROVAL, BLOCK, OBSERVED_ONLY).",
+    ),
+    simulated_only: bool | None = typer.Option(
+        None,
+        "--simulated-only/--actual-only",
+        help="Filter counterfactual simulated decisions vs actual synthetic enforced decisions.",
+    ),
+    since: str | None = typer.Option(None, "--since", help="ISO-8601 start timestamp filter."),
+    until: str | None = typer.Option(None, "--until", help="ISO-8601 end timestamp filter."),
+    cursor: str | None = typer.Option(None, "--cursor", help="Signed pagination cursor."),
+    all_pages: bool = typer.Option(False, "--all-pages", help="Fetch all historical pages."),
+    limit: int = typer.Option(50, "--limit", help="Maximum decisions to return (1-500)."),
+) -> None:
+    """List pre-execution Runtime Defense decisions (shadow simulations vs synthetic enforcement)."""
+    st = _state(ctx)
+
+    def _run() -> None:
+        client, _cfg, _auth = st.make_client()
+        with client:
+            execute_defense_decisions(
+                st.out,
+                client,
+                run_id=run_id,
+                agent_id=agent_id,
+                mode=mode,
+                decision=decision,
+                simulated_only=simulated_only,
+                since=since,
+                until=until,
+                cursor=cursor,
+                all_pages=all_pages,
+                limit=limit,
+            )
+
+    _guard(st, _run)
+
+
+@defense_app.command("inspect")
+def cmd_defense_inspect(
+    ctx: typer.Context,
+    decision_id: str = typer.Argument(..., help="Runtime defense decision ID."),
+) -> None:
+    """Inspect a specific Runtime Defense decision, authority provenance, lease, and correlated events."""
+    st = _state(ctx)
+
+    def _run() -> None:
+        client, _cfg, _auth = st.make_client()
+        with client:
+            execute_defense_inspect(st.out, client, decision_id=decision_id)
+
+    _guard(st, _run)
+
+
+@defense_app.command("watch")
+def cmd_defense_watch(
+    ctx: typer.Context,
+    run_id: str | None = typer.Option(None, "--run-id", help="Optional run ID filter."),
+    mode: str | None = typer.Option(None, "--mode", help="Optional operating mode filter."),
+    decision: str | None = typer.Option(None, "--decision", help="Optional decision verdict filter."),
+    interval: float = typer.Option(3.0, "--interval", help="Polling interval in seconds (2.0-300.0)."),
+    limit: int = typer.Option(50, "--limit", help="Maximum decisions fetched per poll (1-500)."),
+    max_polls: int | None = typer.Option(None, "--max-polls", help="Optional poll count limit before exit."),
+    max_failures: int = typer.Option(5, "--max-failures", help="Consecutive transient failure limit (1-20)."),
+) -> None:
+    """Watch newly recorded Runtime Defense decisions via bounded HTTP polling."""
+    st = _state(ctx)
+
+    def _run() -> None:
+        client, _cfg, _auth = st.make_client()
+        with client:
+            execute_defense_watch(
+                st.out,
+                client,
+                run_id=run_id,
+                mode=mode,
+                decision=decision,
+                interval=interval,
+                limit=limit,
+                max_polls=max_polls,
+                max_failures=max_failures,
+            )
+
+    _guard(st, _run)
+
+
+@defense_app.command("metrics")
+def cmd_defense_metrics(ctx: typer.Context) -> None:
+    """Display Runtime Defense metrics with strictly separated shadow vs synthetic enforced blocks."""
+    st = _state(ctx)
+
+    def _run() -> None:
+        client, _cfg, _auth = st.make_client()
+        with client:
+            execute_defense_metrics(st.out, client)
+
+    _guard(st, _run)
+
+
+@approvals_app.command("list")
+def cmd_approvals_list(
+    ctx: typer.Context,
+    status: str | None = typer.Option(
+        None,
+        "--status",
+        help="Filter by approval status (PENDING, APPROVED, REJECTED, EXPIRED, CANCELLED, CONSUMED).",
+    ),
+    run_id: str | None = typer.Option(None, "--run-id", help="Filter approvals by run ID."),
+    cursor: str | None = typer.Option(None, "--cursor", help="Signed pagination cursor."),
+    all_pages: bool = typer.Option(False, "--all-pages", help="Fetch all historical pages."),
+    limit: int = typer.Option(50, "--limit", help="Maximum approvals to return (1-500)."),
+) -> None:
+    """List Runtime Defense human approval requests."""
+    st = _state(ctx)
+
+    def _run() -> None:
+        client, _cfg, _auth = st.make_client()
+        with client:
+            execute_approvals_list(
+                st.out,
+                client,
+                status=status,
+                run_id=run_id,
+                cursor=cursor,
+                all_pages=all_pages,
+                limit=limit,
+            )
+
+    _guard(st, _run)
+
+
+@approvals_app.command("inspect")
+def cmd_approvals_inspect(
+    ctx: typer.Context,
+    approval_id: str = typer.Argument(..., help="Approval request ID."),
+) -> None:
+    """Inspect a specific Runtime Defense approval request and its human approver audit trail."""
+    st = _state(ctx)
+
+    def _run() -> None:
+        client, _cfg, _auth = st.make_client()
+        with client:
+            execute_approvals_inspect(st.out, client, approval_id=approval_id)
+
+    _guard(st, _run)
+
+
+@containment_app.command("list")
+def cmd_containment_list(
+    ctx: typer.Context,
+    run_id: str | None = typer.Option(None, "--run-id", help="Filter containment records by run ID."),
+    target_type: str | None = typer.Option(
+        None,
+        "--target-type",
+        help="Filter by target type (AGENT, GRANT, DELEGATION, SWARM_CLUSTER).",
+    ),
+    target_id: str | None = typer.Option(None, "--target-id", help="Filter by target entity ID."),
+    status: str | None = typer.Option(
+        None,
+        "--status",
+        help="Filter by status (ACTIVE, RESUMED, ADVISORY).",
+    ),
+    cursor: str | None = typer.Option(None, "--cursor", help="Signed pagination cursor."),
+    all_pages: bool = typer.Option(False, "--all-pages", help="Fetch all historical pages."),
+    limit: int = typer.Option(50, "--limit", help="Maximum records to return (1-500)."),
+) -> None:
+    """List cooperative synthetic containment actions, delegation freezes, and swarm recommendations."""
+    st = _state(ctx)
+
+    def _run() -> None:
+        client, _cfg, _auth = st.make_client()
+        with client:
+            execute_containment_list(
+                st.out,
+                client,
+                run_id=run_id,
+                target_type=target_type,
+                target_id=target_id,
+                status=status,
+                cursor=cursor,
+                all_pages=all_pages,
+                limit=limit,
+            )
+
+    _guard(st, _run)
+
+
+@containment_app.command("inspect")
+def cmd_containment_inspect(
+    ctx: typer.Context,
+    containment_id: str = typer.Argument(..., help="Containment record ID."),
+) -> None:
+    """Inspect a specific cooperative synthetic containment action and its correlated evidence."""
+    st = _state(ctx)
+
+    def _run() -> None:
+        client, _cfg, _auth = st.make_client()
+        with client:
+            execute_containment_inspect(st.out, client, containment_id=containment_id)
 
     _guard(st, _run)
 

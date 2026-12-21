@@ -14,7 +14,7 @@ export async function GET(
   context: { params: Promise<{ slug: string[] }> }
 ) {
   const { slug } = await context.params;
-  if (!Array.isArray(slug) || slug.length === 0 || slug.length > 4) {
+  if (!Array.isArray(slug) || slug.length === 0 || slug.length > 6) {
     return NextResponse.json(
       {
         error: {

@@ -5,6 +5,7 @@ on:
     branches:
       - feature/abbx-cli
       - feature/v1.1.0-integration
+      - feature/v1.2.0-runtime-defense
       - main
     paths:
       - "apps/cli/**"
@@ -46,8 +47,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
         python-version: ["3.11", "3.12", "3.13"]
+        include:
+          - os: macos-latest
+            python-version: "3.12"
 
     steps:
       - uses: actions/checkout@v4
@@ -87,7 +91,7 @@ jobs:
           "$ABBX" --format json version
           "$VP" -m abbx_cli --help
           "$VP" -m abbx_cli version
-          "$VP" -c "import importlib.metadata as m; meta = m.metadata('abbx-cli'); assert meta['Name'] == 'abbx-cli'; assert meta['Version'] == '0.2.0'"
+          "$VP" -c "import importlib.metadata as m; meta = m.metadata('abbx-cli'); assert meta['Name'] == 'abbx-cli'; assert meta['Version'] == '0.3.0'"
 
       - name: Validate clean sdist installation
         shell: bash

@@ -245,6 +245,7 @@ def test_p3_core_fanout_and_readers_are_explicitly_scoped():
     assert get_allowed_internal_callers("api") == frozenset({
         "normalizer",
         "dashboard",
+        "accounting-mcp",
     })
 
     assert get_allowed_internal_callers("graph-builder") == frozenset({

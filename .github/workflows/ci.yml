@@ -4,6 +4,7 @@ on:
     branches:
       - main
       - feature/v1.1.0-integration
+      - feature/v1.2.0-runtime-defense
   pull_request:
   workflow_dispatch:
 permissions:

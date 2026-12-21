@@ -329,6 +329,163 @@ class AbbxClient:
             )
         return caps
 
+    def supports_runtime_defense_api(self) -> bool:
+        caps = self.discover_capabilities()
+        if caps is None:
+            return False
+        endpoints = caps.get("supported_endpoints")
+        return isinstance(endpoints, list) and "/operator/v1/defense/status" in endpoints
+
+    def require_runtime_defense_api(self, feature_name: str) -> dict[str, Any]:
+        caps = self.require_operator_api(feature_name)
+        if not self.supports_runtime_defense_api():
+            raise AbbxError(
+                code="runtime_defense_api_unsupported",
+                message=(
+                    f"{feature_name} requires Agent Black Box v1.2.0 Runtime Defense Operator API "
+                    "(/operator/v1/defense/*), which is not available on the connected gateway."
+                ),
+                exit_code=EXIT_CAPABILITY_UNSUPPORTED,
+                hint="Upgrade the Agent Black Box API gateway to v1.2.0 to inspect runtime defense records.",
+            )
+        return caps
+
+    def get_defense_status(self) -> dict[str, Any]:
+        self.require_runtime_defense_api("abbx defense status")
+        return self._get_json(f"{self._config.base_url}/operator/v1/defense/status")
+
+    def get_defense_modes(self) -> dict[str, Any]:
+        self.require_runtime_defense_api("abbx defense status")
+        return self._get_json(f"{self._config.base_url}/operator/v1/defense/modes")
+
+    def list_defense_policies(self, *, policy_id: str | None = None) -> dict[str, Any]:
+        self.require_runtime_defense_api("abbx defense policies")
+        params: dict[str, Any] = {}
+        if policy_id:
+            params["policy_id"] = validate_identifier(policy_id, field_name="policy_id")
+        return self._get_json(f"{self._config.base_url}/operator/v1/defense/policies", params=params)
+
+    def list_defense_decisions(
+        self,
+        *,
+        run_id: str | None = None,
+        agent_id: str | None = None,
+        mode: str | None = None,
+        decision: str | None = None,
+        simulated_only: bool | None = None,
+        enforced: bool | None = None,
+        since: str | None = None,
+        until: str | None = None,
+        cursor: str | None = None,
+        all_pages: bool = False,
+        limit: int = 50,
+    ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        self.require_runtime_defense_api("abbx defense decisions")
+        params: dict[str, Any] = {}
+        if run_id:
+            params["run_id"] = validate_identifier(run_id, field_name="run_id")
+        if agent_id:
+            params["agent_id"] = validate_identifier(agent_id, field_name="agent_id")
+        if mode:
+            params["mode"] = mode.strip().upper()
+        if decision:
+            params["decision"] = decision.strip().upper()
+        if simulated_only is not None:
+            params["simulated_only"] = "true" if simulated_only else "false"
+        if enforced is not None:
+            params["enforced"] = "true" if enforced else "false"
+        if since:
+            params["since"] = since
+        if until:
+            params["until"] = until
+        return self._operator_paginated_get(
+            "/operator/v1/defense/decisions",
+            params=params,
+            limit=limit,
+            cursor=cursor,
+            all_pages=all_pages,
+        )
+
+    def get_defense_decision(self, decision_id: str) -> dict[str, Any]:
+        self.require_runtime_defense_api("abbx defense inspect")
+        did = validate_identifier(decision_id, field_name="decision_id")
+        encoded = urllib.parse.quote(did, safe="")
+        return self._get_json(f"{self._config.base_url}/operator/v1/defense/decisions/{encoded}")
+
+    def get_defense_decision_evidence(self, decision_id: str) -> dict[str, Any]:
+        self.require_runtime_defense_api("abbx defense inspect")
+        did = validate_identifier(decision_id, field_name="decision_id")
+        encoded = urllib.parse.quote(did, safe="")
+        return self._get_json(f"{self._config.base_url}/operator/v1/defense/decisions/{encoded}/evidence")
+
+    def get_defense_metrics(self) -> dict[str, Any]:
+        self.require_runtime_defense_api("abbx defense metrics")
+        return self._get_json(f"{self._config.base_url}/operator/v1/defense/metrics")
+
+    def list_approvals(
+        self,
+        *,
+        status: str | None = None,
+        run_id: str | None = None,
+        cursor: str | None = None,
+        all_pages: bool = False,
+        limit: int = 50,
+    ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        self.require_runtime_defense_api("abbx approvals list")
+        params: dict[str, Any] = {}
+        if status:
+            params["status"] = status.strip().upper()
+        if run_id:
+            params["run_id"] = validate_identifier(run_id, field_name="run_id")
+        return self._operator_paginated_get(
+            "/operator/v1/approvals",
+            params=params,
+            limit=limit,
+            cursor=cursor,
+            all_pages=all_pages,
+        )
+
+    def get_approval(self, approval_id: str) -> dict[str, Any]:
+        self.require_runtime_defense_api("abbx approvals inspect")
+        aid = validate_identifier(approval_id, field_name="approval_id")
+        encoded = urllib.parse.quote(aid, safe="")
+        return self._get_json(f"{self._config.base_url}/operator/v1/approvals/{encoded}")
+
+    def list_containment(
+        self,
+        *,
+        run_id: str | None = None,
+        target_type: str | None = None,
+        target_id: str | None = None,
+        status: str | None = None,
+        cursor: str | None = None,
+        all_pages: bool = False,
+        limit: int = 50,
+    ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        self.require_runtime_defense_api("abbx containment list")
+        params: dict[str, Any] = {}
+        if run_id:
+            params["run_id"] = validate_identifier(run_id, field_name="run_id")
+        if target_type:
+            params["target_type"] = target_type.strip().upper()
+        if target_id:
+            params["target_id"] = validate_identifier(target_id, field_name="target_id")
+        if status:
+            params["status"] = status.strip().upper()
+        return self._operator_paginated_get(
+            "/operator/v1/containment",
+            params=params,
+            limit=limit,
+            cursor=cursor,
+            all_pages=all_pages,
+        )
+
+    def get_containment(self, containment_id: str) -> dict[str, Any]:
+        self.require_runtime_defense_api("abbx containment inspect")
+        cid = validate_identifier(containment_id, field_name="containment_id")
+        encoded = urllib.parse.quote(cid, safe="")
+        return self._get_json(f"{self._config.base_url}/operator/v1/containment/{encoded}")
+
     def _operator_paginated_get(
         self,
         path: str,

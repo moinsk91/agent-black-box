@@ -17,10 +17,25 @@ class StrictModel(BaseModel):
 class CallMeta(StrictModel):
     run_id: Identifier
     task_id: Identifier | None = None
+    session_id: Identifier | None = None
     agent_instance_id: Identifier
+    agent_definition_id: Identifier | None = None
     parent_agent_id: Identifier | None = None
     human_principal_id: Identifier | None = None
     tool_call_id: Identifier
+    idempotency_key: Identifier | None = None
+    policy_version: Identifier | None = None
+    approval_id: Identifier | None = None
+    declared_action_class: Identifier | None = None
+    delegation_authorized: bool = True
+    untrusted_input_present: bool = False
+    lowest_trust_score: float = Field(default=1.0, ge=0.0, le=1.0)
+    swarm_coordination_flagged: bool = False
+    evidence_class: Literal["DIRECT", "CORROBORATED", "DERIVED", "MISSING"] = "DIRECT"
+    evidence_integrity: Literal["verified", "unverified", "missing"] = "verified"
+    evidence_confidence: float = Field(default=1.0, ge=0.0, le=1.0)
+    evidence_tampering_detected: bool = False
+    untrusted_annotations: dict[str, str] = Field(default_factory=dict)
 
 
 class ToolCallRequest(StrictModel):

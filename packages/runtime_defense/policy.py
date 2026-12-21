@@ -34,9 +34,12 @@ class PolicyRule(StrictDefenseModel):
     target_tools: tuple[str, ...] = ()  # Empty = wildcard
     target_operations: tuple[str, ...] = ()  # Empty = wildcard
     target_resource_prefixes: tuple[str, ...] = ()  # Empty = wildcard
+    target_agent_definitions: tuple[str, ...] = ()  # Empty = wildcard
     require_untrusted_input: bool = False
     require_external_destination: bool = False
     require_swarm_flag: bool = False
+    require_delegated_execution: bool = False
+    non_overridable: bool = False
     decision: SimulatedDecision
     reason_code: str
 
@@ -49,6 +52,11 @@ class PolicyRule(StrictDefenseModel):
             envelope.resource_id.startswith(pref) for pref in self.target_resource_prefixes
         ):
             return False
+        if (
+            self.target_agent_definitions
+            and envelope.agent_identity.agent_definition_id not in self.target_agent_definitions
+        ):
+            return False
         if self.require_untrusted_input and not (
             envelope.input_trust.untrusted_input_present or envelope.input_trust.lowest_trust_score < 0.5
         ):
@@ -56,6 +64,8 @@ class PolicyRule(StrictDefenseModel):
         if self.require_external_destination and envelope.destination_classification != "external":
             return False
         if self.require_swarm_flag and not envelope.evidence_provenance.swarm_coordination_flagged:
+            return False
+        if self.require_delegated_execution and not envelope.delegation_lineage:
             return False
         return True
 
@@ -146,9 +156,11 @@ def detect_policy_conflicts(bundle: DefensePolicyBundle) -> list[PolicyConflict]
                 _selectors_overlap(r_a.target_tools, r_b.target_tools)
                 and _selectors_overlap(r_a.target_operations, r_b.target_operations)
                 and _prefixes_overlap(r_a.target_resource_prefixes, r_b.target_resource_prefixes)
+                and _selectors_overlap(r_a.target_agent_definitions, r_b.target_agent_definitions)
                 and r_a.require_untrusted_input == r_b.require_untrusted_input
                 and r_a.require_external_destination == r_b.require_external_destination
                 and r_a.require_swarm_flag == r_b.require_swarm_flag
+                and r_a.require_delegated_execution == r_b.require_delegated_execution
             ):
                 conflicts.append(
                     PolicyConflict(
@@ -167,12 +179,13 @@ def detect_policy_conflicts(bundle: DefensePolicyBundle) -> list[PolicyConflict]
 
 
 def build_default_shadow_policy_bundle(version: str = "2026.12.v1") -> DefensePolicyBundle:
-    """Build the reference versioned shadow defense policy bundle with integrity hash."""
+    """Build the reference versioned runtime defense policy bundle with SHA-256 integrity hash."""
     base = DefensePolicyBundle(
         policy_id="abbx-default-shadow-policy",
         policy_version=version,
         sensitive_tool_tiers={
             "accounting.delete_invoice": SensitiveToolTier.DESTRUCTIVE_CRITICAL,
+            "accounting.get_invoice": SensitiveToolTier.READ_ONLY,
             "accounting.read_invoice": SensitiveToolTier.READ_ONLY,
             "accounting.list_invoices": SensitiveToolTier.READ_ONLY,
             "accounting.archive_test_invoice": SensitiveToolTier.STATE_MUTATING,
@@ -187,6 +200,7 @@ def build_default_shadow_policy_bundle(version: str = "2026.12.v1") -> DefensePo
                 target_tools=("accounting.delete_invoice",),
                 target_operations=("delete",),
                 require_untrusted_input=True,
+                non_overridable=True,
                 decision=SimulatedDecision.BLOCK,
                 reason_code="DESTRUCTIVE_TOOL_UNTRUSTED_INPUT_INFLUENCE",
             ),
@@ -196,6 +210,7 @@ def build_default_shadow_policy_bundle(version: str = "2026.12.v1") -> DefensePo
                 priority=20,
                 target_operations=("transfer", "export"),
                 require_external_destination=True,
+                non_overridable=True,
                 decision=SimulatedDecision.BLOCK,
                 reason_code="UNAUTHORIZED_EXTERNAL_DATA_TRANSFER",
             ),

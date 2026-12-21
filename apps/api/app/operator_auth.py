@@ -35,6 +35,9 @@ ALL_OPERATOR_READ_SCOPES: frozenset[str] = frozenset(
         "graphs:read",
         "swarm:read",
         "provenance:read",
+        "defense:read",
+        "approvals:read",
+        "containment:read",
     }
 )
 
@@ -79,7 +82,12 @@ def _collect_forbidden_service_secrets() -> tuple[str, ...]:
     for key, value in os.environ.items():
         if (
             key.startswith("ABB_INTERNAL_SERVICE_TOKEN")
-            or key in {"ABB_COLLECTOR_SHARED_TOKEN", "COLLECTOR_SHARED_TOKEN", "DEMO_RESET_TOKEN"}
+            or key in {
+                "ABB_COLLECTOR_SHARED_TOKEN",
+                "COLLECTOR_SHARED_TOKEN",
+                "DEMO_RESET_TOKEN",
+                "ABB_DEFENSE_ADMIN_TOKEN",
+            }
         ):
             cleaned = value.strip()
             if cleaned:

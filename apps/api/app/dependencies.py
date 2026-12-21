@@ -1,4 +1,12 @@
+import os
 from functools import lru_cache
+
+from packages.runtime_defense import (
+    InMemoryRuntimeDefenseStore,
+    OperatingMode,
+    PostgresRuntimeDefenseStore,
+    RuntimeDefenseCoordinator,
+)
 
 from .event_store import EventStore, PostgresEventStore
 from .settings import get_settings
@@ -12,6 +20,44 @@ def _postgres_event_store() -> PostgresEventStore:
 
 def get_event_store() -> EventStore:
     return _postgres_event_store()
+
+
+@lru_cache
+def _default_defense_coordinator() -> RuntimeDefenseCoordinator:
+    backend = os.getenv("ABB_DEFENSE_STORE_BACKEND", "postgres").strip().lower()
+    raw_mode = os.getenv("ABB_RUNTIME_DEFENSE_DEFAULT_MODE", "observe").strip().upper()
+    mode = OperatingMode(raw_mode)
+    enable_synth = os.getenv("ABB_ENABLE_SYNTHETIC_ACTIVE_ENFORCEMENT", "false").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+    if backend == "memory":
+        return RuntimeDefenseCoordinator(
+            InMemoryRuntimeDefenseStore(),
+            mode=mode,
+            enable_synthetic_active_enforcement=enable_synth,
+            auto_bootstrap=True,
+        )
+    settings = get_settings()
+    coord = RuntimeDefenseCoordinator(
+        PostgresRuntimeDefenseStore(settings.postgres_dsn),
+        mode=mode,
+        enable_synthetic_active_enforcement=enable_synth,
+        auto_bootstrap=False,
+    )
+    return coord
+
+
+def get_defense_coordinator() -> RuntimeDefenseCoordinator:
+    coord = _default_defense_coordinator()
+    try:
+        coord.bootstrap_defaults()
+    except Exception:
+        # Defer if DB is not yet reachable during cold unit test probing; storage calls will surface real errors.
+        pass
+    return coord
 
 
 def check_postgres() -> bool:

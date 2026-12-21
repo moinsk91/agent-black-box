@@ -182,6 +182,13 @@ def containment_decision_event(
     evaluator_id: str,
     reason_codes: list[str],
     source_detection_ids: list[str] | None = None,
+    tool_name: str = "delete_invoice",
+    simulated_only: bool = False,
+    policy_version: str | None = None,
+    decision_id: str | None = None,
+    action_fingerprint: str | None = None,
+    approval_id: str | None = None,
+    lease_id: str | None = None,
 ) -> SecurityEvent:
     kwargs = _base(
         event_id=f"evt_{meta.tool_call_id}_containment_decision",
@@ -196,7 +203,7 @@ def containment_decision_event(
     return SecurityEvent(
         **kwargs,
         tool=ToolContext(
-            tool_id="accounting.delete_invoice",
+            tool_id=f"accounting.{tool_name}",
             tool_call_id=meta.tool_call_id,
             mcp_server_id=mcp_server_id,
         ),
@@ -211,7 +218,13 @@ def containment_decision_event(
             decision=decision,
             mode=mode,
             enforced=False,
+            simulated_only=simulated_only,
             evaluator_id=evaluator_id,
+            policy_version=policy_version,
+            decision_id=decision_id,
+            action_fingerprint=action_fingerprint,
+            approval_id=approval_id,
+            lease_id=lease_id,
             reason_codes=reason_codes,
             source_detection_ids=source_detection_ids or [],
         ),
@@ -228,6 +241,13 @@ def containment_enforced_event(
     evaluator_id: str,
     reason_codes: list[str],
     source_detection_ids: list[str] | None = None,
+    tool_name: str = "delete_invoice",
+    decision: str = "block",
+    mode: str = "enforce",
+    policy_version: str | None = None,
+    decision_id: str | None = None,
+    action_fingerprint: str | None = None,
+    approval_id: str | None = None,
 ) -> SecurityEvent:
     kwargs = _base(
         event_id=f"evt_{meta.tool_call_id}_containment_enforced",
@@ -242,7 +262,7 @@ def containment_enforced_event(
     return SecurityEvent(
         **kwargs,
         tool=ToolContext(
-            tool_id="accounting.delete_invoice",
+            tool_id=f"accounting.{tool_name}",
             tool_call_id=meta.tool_call_id,
             mcp_server_id=mcp_server_id,
         ),
@@ -254,10 +274,15 @@ def containment_enforced_event(
         authority=authority,
         action=action,
         containment=ContainmentContext(
-            decision="block",
-            mode="enforce",
+            decision=decision,
+            mode=mode,
             enforced=True,
+            simulated_only=False,
             evaluator_id=evaluator_id,
+            policy_version=policy_version,
+            decision_id=decision_id,
+            action_fingerprint=action_fingerprint,
+            approval_id=approval_id,
             reason_codes=reason_codes,
             source_detection_ids=source_detection_ids or [],
         ),

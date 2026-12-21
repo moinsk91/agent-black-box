@@ -137,17 +137,31 @@ class PolicyContext(StrictModel):
     evaluated_transfer_id: Identifier
 
 class ContainmentContext(StrictModel):
-    decision: Literal["allow", "block"]
-    mode: Literal["observe", "enforce"]
+    decision: Literal["allow", "flag", "require_approval", "block"]
+    mode: Literal["observe", "shadow", "approval", "enforce"]
     enforced: bool = False
+    simulated_only: bool = False
     evaluator_id: Identifier
+    policy_version: Identifier | None = None
+    decision_id: Identifier | None = None
+    action_fingerprint: Identifier | None = None
+    approval_id: Identifier | None = None
+    lease_id: Identifier | None = None
     reason_codes: list[Identifier] = Field(default_factory=list, max_length=64)
     source_detection_ids: list[Identifier] = Field(default_factory=list, max_length=64)
 
     @model_validator(mode="after")
     def validate_containment_contract(self) -> "ContainmentContext":
-        if self.enforced and not (self.decision == "block" and self.mode == "enforce"):
-            raise ValueError("enforced containment requires block decision in enforce mode")
+        if self.enforced:
+            valid_enforced = (
+                self.decision in {"block", "require_approval"}
+                and self.mode in {"enforce", "approval"}
+                and not self.simulated_only
+            )
+            if not valid_enforced:
+                raise ValueError(
+                    "enforced containment requires block or require_approval decision in enforce/approval mode with simulated_only=False"
+                )
         return self
 
 
@@ -268,11 +282,12 @@ class SecurityEvent(StrictModel):
             if self.action is None or self.containment is None:
                 raise ValueError("containment.enforced requires action and containment context")
             if not (
-                self.containment.decision == "block"
-                and self.containment.mode == "enforce"
+                self.containment.decision in {"block", "require_approval"}
+                and self.containment.mode in {"enforce", "approval"}
                 and self.containment.enforced
+                and not self.containment.simulated_only
             ):
-                raise ValueError("containment.enforced requires an enforced block in enforce mode")
+                raise ValueError("containment.enforced requires an enforced block or approval hold in enforce/approval mode")
             if self.effect is not None:
                 raise ValueError("containment.enforced is pre-effect guard evidence and must not include effect context")
 

@@ -266,9 +266,69 @@ def main() -> int:
             actual = hashlib.sha256((bundle_dir / fname).read_bytes()).hexdigest()
             assert actual == digest, f"SHA-256 mismatch for {fname}: {actual} != {digest}"
             checked += 1
-        assert checked == 6
+        assert checked == 8, f"Expected 8 exported forensic + runtime defense files, got {checked}"
+        assert (bundle_dir / "runtime-defense.json").is_file()
+        assert (bundle_dir / "defense-decisions.jsonl").is_file()
 
-        print("[7/7] Verifying Dashboard <-> CLI consistency and zero demo fallback...")
+        print("[6b/8] Verifying Runtime Defense Operator API v1.2 CLI commands...")
+        def_status = json.loads(
+            _run_cli(
+                args.abbx_bin,
+                ["--format", "json", "defense", "status"],
+                token=args.operator_token,
+                base_url=args.base_url,
+                config_path=cfg_file,
+            ).stdout
+        )
+        assert def_status["operating_mode"] == "OBSERVE", def_status
+        assert def_status["production_enforcement_enabled"] is False, def_status
+
+        def_pol = json.loads(
+            _run_cli(
+                args.abbx_bin,
+                ["--format", "json", "defense", "policies"],
+                token=args.operator_token,
+                base_url=args.base_url,
+                config_path=cfg_file,
+            ).stdout
+        )
+        assert len(def_pol["versions"]) >= 1, def_pol
+
+        _run_cli(
+            args.abbx_bin,
+            ["--format", "json", "defense", "decisions"],
+            token=args.operator_token,
+            base_url=args.base_url,
+            config_path=cfg_file,
+        )
+        def_met = json.loads(
+            _run_cli(
+                args.abbx_bin,
+                ["--format", "json", "defense", "metrics"],
+                token=args.operator_token,
+                base_url=args.base_url,
+                config_path=cfg_file,
+            ).stdout
+        )
+        assert "simulated_shadow_block_decisions" in def_met
+        assert "actual_synthetic_enforced_blocks" in def_met
+
+        _run_cli(
+            args.abbx_bin,
+            ["--format", "json", "approvals", "list"],
+            token=args.operator_token,
+            base_url=args.base_url,
+            config_path=cfg_file,
+        )
+        _run_cli(
+            args.abbx_bin,
+            ["--format", "json", "containment", "list"],
+            token=args.operator_token,
+            base_url=args.base_url,
+            config_path=cfg_file,
+        )
+
+        print("[7/8] Verifying Dashboard <-> CLI consistency and zero demo fallback...")
         dash = _fetch_dashboard_json(args.base_url, target_run)
         assert dash.get("source") != "demo" and dash.get("dataState") != "demo_fixture"
         assert dash["incident"]["incident_id"] == incident_id

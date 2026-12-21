@@ -537,6 +537,30 @@ def test_dashboard_evidence_and_confidence_explanations():
     assert "shortenTechnicalId" in client
 
 
+def test_dashboard_v120_runtime_defense_section_separates_shadow_and_synthetic_blocks():
+    client = (ROOT / "components" / "DashboardClient.tsx").read_text(encoding="utf-8")
+    types = (ROOT / "lib" / "types.ts").read_text(encoding="utf-8")
+    data = (ROOT / "lib" / "data.ts").read_text(encoding="utf-8")
+    demo = (ROOT / "lib" / "demo-data.ts").read_text(encoding="utf-8")
+
+    assert 'label: "Runtime Defense"' in client
+    assert 'activeView === "Runtime Defense"' in client
+    assert "PRODUCTION ENFORCEMENT DISABLED" in client
+    assert "Simulated Shadow Blocks (enforced=false)" in client
+    assert "Actual Synthetic Enforced Blocks" in client
+    assert "SIMULATION ONLY (enforced=false)" in client
+    assert "SYNTHETIC ENFORCED (TEST ENV)" in client
+    assert "Open Causal Graph Link" in client
+    assert "Open Authority Graph Link" in client
+    assert "View Correlated Incident" in client
+
+    assert "RuntimeDefenseDashboardPayload" in types
+    assert "simulated_shadow_block_decisions: number;" in types
+    assert "actual_synthetic_enforced_blocks: number;" in types
+    assert "/v1/defense/dashboard-summary" in data
+    assert "dec_demo_shadow_block_7281" in demo
+
+
 
 
 

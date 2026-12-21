@@ -21,6 +21,8 @@ def test_migration_files_are_ordered_and_versioned():
     assert [path.name for path in files] == [
         "001_security_events.sql",
         "002_accounting_backend.sql",
+        "003_edge_rate_limit_buckets.sql",
+        "004_runtime_defense.sql",
     ]
 
 

@@ -15,6 +15,7 @@ services:
       - postgres_data:/var/lib/postgresql/data
       - ./infrastructure/postgres/001_security_events.sql:/docker-entrypoint-initdb.d/001_security_events.sql:ro
       - ./infrastructure/postgres/002_accounting_backend.sql:/docker-entrypoint-initdb.d/002_accounting_backend.sql:ro
+      - ./infrastructure/postgres/004_runtime_defense.sql:/docker-entrypoint-initdb.d/004_runtime_defense.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-agentbb} -d ${POSTGRES_DB:-agent_black_box}"]
       interval: 5s
@@ -50,6 +51,7 @@ services:
       ABB_INTERNAL_SERVICE_TOKEN_DASHBOARD: ${ABB_INTERNAL_SERVICE_TOKEN_DASHBOARD:-service_dev_dashboard}
       ABB_INTERNAL_SERVICE_TOKEN_NORMALIZER: ${ABB_INTERNAL_SERVICE_TOKEN_NORMALIZER:-service_dev_normalizer}
       ABB_INTERNAL_SERVICE_TOKEN_API_OPERATOR: ${ABB_INTERNAL_SERVICE_TOKEN_API_OPERATOR:-service_dev_api_operator}
+      ABB_INTERNAL_SERVICE_TOKEN_ACCOUNTING_MCP: ${ABB_INTERNAL_SERVICE_TOKEN_ACCOUNTING_MCP:-service_dev_accounting_mcp}
       ABB_OPERATOR_READ_TOKEN: ${ABB_OPERATOR_READ_TOKEN:-operator_dev_readonly}
       ABB_GRAPH_BUILDER_URL: http://graph-builder:8600
       ABB_DETECTION_ENGINE_URL: http://detection-engine:8700

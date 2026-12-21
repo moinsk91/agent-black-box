@@ -259,6 +259,20 @@ def _write_forensic_bundle(
         ),
     )
 
+    raw_defense = redacted_payload.get("runtimeDefense")
+    defense_bundle = dict(raw_defense) if isinstance(raw_defense, Mapping) else None
+    defense_decisions = (
+        [dict(d) for d in (defense_bundle.get("decisions") or []) if isinstance(d, Mapping)]
+        if defense_bundle
+        else []
+    )
+    if defense_bundle is not None:
+        _record_file(
+            "runtime-defense.json",
+            (json.dumps(defense_bundle, indent=2, sort_keys=False) + "\n").encode("utf-8"),
+        )
+        _record_file("defense-decisions.jsonl", _serialize_jsonl_bytes(defense_decisions))
+
     metadata = {
         "schema": "abbx_forensic_export_v1",
         "cli_version": __version__,
@@ -277,6 +291,7 @@ def _write_forensic_bundle(
             "detections": len(detections),
             "graph_nodes": len((redacted_payload.get("graph") or {}).get("nodes") or []),
             "graph_edges": len((redacted_payload.get("graph") or {}).get("edges") or []),
+            "runtime_defense_decisions": len(defense_decisions),
         },
         "telemetry_provenance": redacted_payload.get("telemetryProvenance"),
         "integrity_and_custody_disclaimer": CHAIN_OF_CUSTODY_DISCLAIMER,
@@ -313,6 +328,25 @@ def _write_forensic_bundle(
     }
 
 
+def _attach_optional_runtime_defense(client: AbbxClient, payload: dict[str, Any], run_id: str) -> None:
+    if not run_id or not client.supports_runtime_defense_api():
+        return
+    status = client.get_defense_status()
+    decisions, _ = client.list_defense_decisions(run_id=run_id, limit=200, all_pages=True)
+    approvals, _ = client.list_approvals(run_id=run_id, limit=200, all_pages=True)
+    containment, _ = client.list_containment(run_id=run_id, limit=200, all_pages=True)
+    payload["runtimeDefense"] = {
+        "status": status,
+        "decisions": decisions,
+        "approvals": approvals,
+        "containment": containment,
+        "prevention_accounting_notice": (
+            "Blocked pre-execution actions retain backend_mutated=false and are never "
+            "recorded as executed destructive mutations."
+        ),
+    }
+
+
 def execute_export_incident(
     out: OutputContext,
     client: AbbxClient,
@@ -324,8 +358,9 @@ def execute_export_incident(
     overwrite: bool = False,
 ) -> dict[str, Any]:
     validated_inc = validate_identifier(incident_id, field_name="incident_id")
-    payload = find_incident_payload(client, incident_id=validated_inc, run_id=run_id)
+    payload = dict(find_incident_payload(client, incident_id=validated_inc, run_id=run_id))
     rid = str(payload.get("runId") or "")
+    _attach_optional_runtime_defense(client, payload, rid)
     bundle_dir = _resolve_safe_export_dir(output_dir, f"incident-{validated_inc}", overwrite=overwrite)
     summary = _write_forensic_bundle(
         target_dir=bundle_dir,
@@ -380,6 +415,7 @@ def execute_export_run(
         }
     else:
         payload = client.fetch_dashboard_data(run_id=validated_run, resource_id=resource_id)
+    _attach_optional_runtime_defense(client, payload, validated_run)
     bundle_dir = _resolve_safe_export_dir(output_dir, f"run-{validated_run}", overwrite=overwrite)
     summary = _write_forensic_bundle(
         target_dir=bundle_dir,

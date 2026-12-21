@@ -24,7 +24,7 @@ DEVELOPMENT_TENANT_ID = "tenant_dev"
 # These are transport identities, separate from business/audit identities
 # such as finance-service.
 INTERNAL_SERVICE_CALLER_POLICY: dict[str, frozenset[str]] = {
-    "api": frozenset({"normalizer", "dashboard"}),
+    "api": frozenset({"normalizer", "dashboard", "accounting-mcp"}),
     "normalizer": frozenset({"collector"}),
     "graph-builder": frozenset({"normalizer", "swarm-engine", "dashboard", "day14-demo", "api-operator"}),
     "detection-engine": frozenset({
@@ -51,6 +51,16 @@ INTERNAL_SERVICE_ROUTE_POLICY: dict[
     "api": (
         ("POST", r"/v1/events", frozenset({"normalizer"})),
         ("GET", r"/v1/events(?:/[^/]+)?", frozenset({"dashboard"})),
+        (
+            "POST",
+            r"/v1/defense/(?:evaluate|leases/[^/]+/consume|decisions/[^/]+/outcome)",
+            frozenset({"accounting-mcp"}),
+        ),
+        (
+            "GET",
+            r"/v1/defense/dashboard-summary",
+            frozenset({"dashboard"}),
+        ),
     ),
     "normalizer": (
         (

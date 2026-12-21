@@ -3,16 +3,18 @@ from __future__ import annotations
 import os
 from functools import lru_cache
 
-from packages.schemas import AuthorityContext
 from packages.internal_auth import get_internal_service_identity_token
+from packages.runtime_defense import OperatingMode, ensure_mode_permitted
 from packages.runtime_security import (
     require_production_ca_file,
     require_production_https_url,
     require_production_secret,
 )
+from packages.schemas import AuthorityContext
 
 from .clients import HttpAccountingBackend
 from .containment import HttpDetectionSignalProvider
+from .defense_gateway import DefenseExecutionGateway, HttpApiDefenseGateway
 from .service import AccountingToolService
 from .telemetry import HttpEventSink
 
@@ -21,6 +23,7 @@ from .telemetry import HttpEventSink
 def get_tool_service() -> AccountingToolService:
     backend_url = os.getenv("ACCOUNTING_BACKEND_URL", "http://accounting-backend:8100")
     collector_url = os.getenv("ABB_COLLECTOR_URL", os.getenv("ABB_API_URL", "http://collector:8400"))
+    api_pdp_url = os.getenv("ABB_DEFENSE_API_URL", os.getenv("ABB_API_URL", "http://api:8000"))
     collector_token = os.getenv("ABB_COLLECTOR_TOKEN", "collector_dev")
     require_production_secret("ABB_COLLECTOR_TOKEN", collector_token)
     require_production_ca_file(
@@ -72,6 +75,27 @@ def get_tool_service() -> AccountingToolService:
         else None
     )
 
+    # Default remains OBSERVE; production startup unconditionally rejects APPROVAL/ENFORCE!
+    raw_defense_mode = os.getenv("MCP_RUNTIME_DEFENSE_MODE", "observe").strip().upper()
+    defense_mode = OperatingMode(raw_defense_mode)
+    enable_synthetic_enforcement = os.getenv(
+        "ABB_ENABLE_SYNTHETIC_ACTIVE_ENFORCEMENT",
+        "false",
+    ).strip().lower() in {"1", "true", "yes", "on"}
+    ensure_mode_permitted(
+        defense_mode,
+        enable_synthetic_active_enforcement=enable_synthetic_enforcement,
+    )
+
+    defense_gateway: DefenseExecutionGateway | None = None
+    if defense_mode != OperatingMode.OBSERVE:
+        require_production_https_url("ABB_DEFENSE_API_URL", api_pdp_url)
+        defense_gateway = HttpApiDefenseGateway(
+            api_pdp_url,
+            mode=defense_mode,
+            enable_synthetic_active_enforcement=enable_synthetic_enforcement,
+        )
+
     return AccountingToolService(
         HttpAccountingBackend(backend_url, identity, service_token=internal_token),
         HttpEventSink(collector_url, token=collector_token),
@@ -81,5 +105,5 @@ def get_tool_service() -> AccountingToolService:
         containment_mode=containment_mode,
         containment_signal_provider=signal_provider,
         containment_signal_fail_closed=signal_fail_closed,
+        runtime_defense_gateway=defense_gateway,
     )
-

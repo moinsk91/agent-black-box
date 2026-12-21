@@ -4,6 +4,22 @@ All notable public changes to **Agent Black Box (ABBX AI)** are documented in th
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.2.0-dev] — 2026-12-22 (`feature/v1.2.0-runtime-defense` — Persistent Shadow Telemetry & Controlled Synthetic Active Enforcement)
+
+### Added
+- **Persistent PostgreSQL Runtime Defense Storage (`004_runtime_defense.sql` & `packages/runtime_defense/storage.py`):**
+  - Added non-destructive idempotent PostgreSQL 16 schema covering 13 tables (`abb_defense_policies`, `abb_defense_policy_versions`, `abb_defense_policy_activations`, `abb_defense_policy_rollbacks`, `abb_authority_grants`, `abb_authority_revocations`, `abb_defense_decisions`, `abb_defense_idempotency_ledger`, `abb_defense_approval_requests`, `abb_defense_approval_decisions`, `abb_defense_execution_leases`, `abb_defense_containment_actions`, and `abb_defense_evidence_references`) with `PostgresRuntimeDefenseStore` (`SELECT ... FOR UPDATE`), `SqliteDurableRuntimeDefenseStore`, and `InMemoryRuntimeDefenseStore`.
+- **Trusted Identity, Transitive Capability Attenuation & Policy Lifecycle (`packages/runtime_defense/{authority,coordinator}.py`):**
+  - Added independent server-side caller resolution, trusted issuer verification, run/session/agent bindings, delegation depth limits, transitive capability attenuation (`CAPABILITY_AMPLIFICATION_DENIED`), SHA-256 policy lifecycle (`DRAFT` -> `VALIDATED` -> `ACTIVE` / `DISABLED` + `ROLLBACK`), durable action deduplication, single-use TOCTOU execution leases, and human approval workflow (`PENDING`, `APPROVED`, `REJECTED`, `EXPIRED`, `CANCELLED`, `CONSUMED` with self-approval & non-overridable guards).
+- **Cooperative Synthetic Accounting MCP Pre-Execution Gateway (`services/accounting-mcp/app/defense_gateway.py`):**
+  - Integrated `SHADOW` counterfactual evaluation (`simulated_only=true`, `enforced=false`) and test-only synthetic `APPROVAL` / `ENFORCE` interception (`ABB_ENABLE_SYNTHETIC_ACTIVE_ENFORCEMENT=true`). `OBSERVE` remains the default, and `APP_ENV=production` unconditionally rejects active enforcement startup (`ProductionEnforcementBlockedError`).
+- **Cooperative Synthetic Containment & Swarm Defense Correlation:**
+  - Added synthetic agent capability restrictions, grant suspension/revocation, delegation freezes, authorized resumption, and Phase 3 swarm correlation preserving `VERIFIED`, `PARTIAL`, `DERIVED`, and `PROVISIONAL_UNVERIFIED` distinctions without standalone uncertain `BLOCK` triggers.
+- **Runtime Defense Operator API (`/operator/v1/defense/*`, `/approvals*`, `/containment*`), ABBX CLI `v0.3.0` (`30` commands), & Runtime Defense Dashboard:**
+  - Added 11 read-only `/operator/v1` endpoints, 10 new read-only CLI commands (`abbx defense status/policies/decisions/inspect/watch/metrics`, `abbx approvals list/inspect`, `abbx containment list/inspect`), forensic export correlation (`runtime-defense.json`, `defense-decisions.jsonl`), and the dedicated `"Runtime Defense"` Next.js dashboard workspace with strictly separated shadow vs. synthetic enforcement metrics.
+- **Expanded 1,200-Case Workload, 20-Scenario Prevention Acceptance, 15-Condition Failure Recovery & 8 Native Mermaid Diagrams:**
+  - Added `tests/test_v120_synthetic_prevention_acceptance.py`, `tests/test_v120_expanded_workload.py`, `tests/test_v120_failure_and_recovery.py`, `tests/test_v120_postgres_persistence.py`, `scripts/benchmark_v120_runtime_defense.py`, and `docs/architecture/RUNTIME_DEFENSE_V120_ARCHITECTURE_AND_OPERATIONS.md`.
+
 ## [1.1.0-rc1] — 2026-12-21 (Platform Integration & Operator API v1 Release Candidate)
 
 ### Added

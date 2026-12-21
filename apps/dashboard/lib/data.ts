@@ -8,6 +8,7 @@ import type {
   IncidentExplanation,
   GraphEdge,
   GraphNode,
+  RuntimeDefenseDashboardPayload,
   TimelineItem
 } from "./types";
 
@@ -68,8 +69,8 @@ type ContainmentEvent = {
     resource_type?: string | null;
   } | null;
   containment?: {
-    decision: "allow" | "block";
-    mode: "observe" | "enforce";
+    decision: "allow" | "block" | "flag" | "require_approval";
+    mode: "observe" | "enforce" | "shadow" | "approval";
     enforced: boolean;
     evaluator_id: string;
     reason_codes: string[];
@@ -636,6 +637,15 @@ export async function loadDashboardData(
       crossSignalAttackQualificationResponse = undefined;
     }
 
+    let runtimeDefenseResponse: RuntimeDefenseDashboardPayload | undefined;
+    try {
+      runtimeDefenseResponse = await getJson<RuntimeDefenseDashboardPayload>(
+        `${apiBase}/v1/defense/dashboard-summary?run_id=${encodeURIComponent(runId)}`
+      );
+    } catch {
+      runtimeDefenseResponse = undefined;
+    }
+
     const mergedCatalogEvents = Array.from(
       new Map(
         [...recentEventsCatalog, ...eventResponse].map((ev) => [ev.event_id, ev])
@@ -1114,6 +1124,7 @@ export async function loadDashboardData(
         summary: crossSignalAttackQualificationResponse.assessment.summary
       } : undefined,
       containment,
+      runtimeDefense: runtimeDefenseResponse,
       telemetryProvenance,
       detections,
       metrics: {

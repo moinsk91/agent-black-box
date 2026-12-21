@@ -65,6 +65,11 @@ export const SIDEBAR_NAV_ITEMS: SidebarNavItem[] = [
     targetSectionId: "main-investigation-panel",
   },
   {
+    label: "Runtime Defense",
+    description: "Persistent pre-execution shadow policy telemetry, separated synthetic enforcement metrics, approvals, and containment records (production enforcement disabled)",
+    targetSectionId: "main-investigation-panel",
+  },
+  {
     label: "Investigations",
     description: "Primary forensic investigation workspace combining causal graph, root cause, and timeline",
     targetSectionId: "main-investigation-panel",
@@ -149,6 +154,14 @@ function NavIcon({ name }: { name: string }) {
       return (
         <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M14.7 6.3a4.5 4.5 0 0 0-5.8 5.8L4 17l3 3 4.9-4.9a4.5 4.5 0 0 0 5.8-5.8l-2.6 2.6-2-2 2.6-2.6Z" />
+        </svg>
+      );
+    case "Runtime Defense":
+      return (
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M12 2.5 4 6v6c0 5 3.4 9.3 8 10.5 4.6-1.2 8-5.5 8-10.5V6l-8-3.5Z" />
+          <line x1="12" y1="8" x2="12" y2="13" />
+          <circle cx="12" cy="16.2" r="0.9" fill="currentColor" />
         </svg>
       );
     case "Investigations":
@@ -446,6 +459,44 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
     setSelectedEventIds([]);
     setSelectedSourceLabel(null);
   }, [data.runId, activeView]);
+
+  // Prevent stale selection from previous run or view
+  const [defenseSearch, setDefenseSearch] = useState<string>("");
+  const [defenseModeFilter, setDefenseModeFilter] = useState<string>("ALL");
+  const [defenseVerdictFilter, setDefenseVerdictFilter] = useState<string>("ALL");
+  const [selectedDecisionId, setSelectedDecisionId] = useState<string | null>(null);
+
+  const filteredDefenseDecisions = useMemo(() => {
+    const list = data.runtimeDefense?.decisions ?? [];
+    const q = defenseSearch.trim().toLowerCase();
+    return list.filter((item) => {
+      if (defenseModeFilter !== "ALL" && item.operating_mode !== defenseModeFilter) return false;
+      if (defenseVerdictFilter !== "ALL" && item.decision !== defenseVerdictFilter) return false;
+      if (!q) return true;
+      const haystack = [
+        item.decision_id,
+        item.action_id,
+        item.agent_instance_id,
+        item.requested_tool,
+        item.resource_id,
+        item.policy_version,
+        ...item.reason_codes,
+      ]
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [data.runtimeDefense?.decisions, defenseModeFilter, defenseSearch, defenseVerdictFilter]);
+
+  const activeDefenseDecision = useMemo(() => {
+    const list = filteredDefenseDecisions;
+    if (list.length === 0) return null;
+    if (selectedDecisionId) {
+      const match = list.find((d) => d.decision_id === selectedDecisionId);
+      if (match) return match;
+    }
+    return list[0];
+  }, [filteredDefenseDecisions, selectedDecisionId]);
 
   const activeGraph = useMemo(
     () => (activeView === "Authority Graph" && data.authorityGraph ? data.authorityGraph : data.graph),
@@ -1224,6 +1275,334 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
                       );
                     })}
                   </div>
+                </div>
+              </div>
+            ) : activeView === "Runtime Defense" ? (
+              <div className="subview-container" aria-label="Runtime Defense Workspace">
+                <div className="panel-head">
+                  <div>
+                    <h2>Runtime Defense Telemetry &amp; Synthetic Enforcement Audit</h2>
+                    <span>
+                      Mode: {data.runtimeDefense?.metrics.operating_mode ?? "OBSERVE"} &middot; Policy:{" "}
+                      {data.runtimeDefense?.metrics.active_policy_version ?? "2026.12.v1"} &middot;{" "}
+                      <strong>PRODUCTION ENFORCEMENT DISABLED</strong>
+                    </span>
+                  </div>
+                  <button type="button" className="subview-secondary-btn" onClick={() => setActiveView("Causal Graph")}>
+                    Return to Causal Graph
+                  </button>
+                </div>
+                <div className="subview-body">
+                  <div className="entity-card" role="note" aria-label="Runtime Defense Safety Boundary Notice">
+                    <div className="entity-card-head">
+                      <div>
+                        <span className="entity-type-tag">PRODUCTION ENFORCEMENT LOCKED OFF</span>
+                        <h4>Separated Shadow Simulation vs. Isolated Synthetic Enforcement</h4>
+                      </div>
+                      <span className="severity-pill info">
+                        {data.runtimeDefense?.metrics.synthetic_active_enforcement_enabled
+                          ? "SYNTHETIC TEST ENV ONLY"
+                          : "OBSERVE / SHADOW ONLY"}
+                      </span>
+                    </div>
+                    <p style={{ margin: "0.4rem 0 0", fontSize: "0.84rem", opacity: 0.9 }}>
+                      Counterfactual <strong>SHADOW</strong> block verdicts (<code>simulated_only=true</code>,{" "}
+                      <code>enforced=false</code>) never alter tool execution and are never combined with actual
+                      prevented actions in isolated synthetic MCP test environments. Live production blocking controls
+                      remain strictly disabled.
+                    </p>
+                  </div>
+
+                  {data.runtimeDefense ? (
+                    <>
+                      <div className="entity-meta-grid" style={{ marginTop: "0.85rem" }}>
+                        <div>
+                          <span>Operating Mode / Policy Version</span>
+                          <strong>
+                            {data.runtimeDefense.metrics.operating_mode} &middot;{" "}
+                            <code>{data.runtimeDefense.metrics.active_policy_version}</code>
+                          </strong>
+                        </div>
+                        <div>
+                          <span>Total Evaluated Actions</span>
+                          <strong>{data.runtimeDefense.metrics.total_evaluated_actions}</strong>
+                        </div>
+                        <div>
+                          <span>Allowed / Flagged / Approval-Required</span>
+                          <strong>
+                            {data.runtimeDefense.metrics.allowed_actions} ALLOW &middot;{" "}
+                            {data.runtimeDefense.metrics.flagged_actions} FLAG &middot;{" "}
+                            {data.runtimeDefense.metrics.approval_required_actions} APPROVAL
+                          </strong>
+                        </div>
+                        <div>
+                          <span>Simulated Shadow Blocks (enforced=false)</span>
+                          <strong>{data.runtimeDefense.metrics.simulated_shadow_block_decisions} (SIMULATION ONLY)</strong>
+                        </div>
+                        <div>
+                          <span>Actual Synthetic Enforced Blocks</span>
+                          <strong>
+                            {data.runtimeDefense.metrics.actual_synthetic_enforced_blocks} (SYNTHETIC TEST ENV)
+                          </strong>
+                        </div>
+                        <div>
+                          <span>Pending Approvals / Restrictions / Freezes</span>
+                          <strong>
+                            {data.runtimeDefense.metrics.pending_approvals} Pending &middot;{" "}
+                            {data.runtimeDefense.metrics.active_agent_restrictions} Restricted &middot;{" "}
+                            {data.runtimeDefense.metrics.active_delegation_freezes} Frozen
+                          </strong>
+                        </div>
+                        <div>
+                          <span>Decision Latency (Median / p95)</span>
+                          <strong>
+                            {data.runtimeDefense.metrics.latency.median_ms.toFixed(2)} ms /{" "}
+                            {data.runtimeDefense.metrics.latency.p95_ms.toFixed(2)} ms
+                          </strong>
+                        </div>
+                        <div>
+                          <span>Evidence Integrity Completeness</span>
+                          <strong>{Math.round(data.runtimeDefense.metrics.evidence_complete_ratio * 100)}%</strong>
+                        </div>
+                      </div>
+
+                      <div
+                        style={{
+                          display: "flex",
+                          flexWrap: "wrap",
+                          gap: "0.5rem",
+                          marginTop: "0.9rem",
+                          marginBottom: "0.75rem",
+                        }}
+                        role="search"
+                        aria-label="Filter runtime defense decisions"
+                      >
+                        <input
+                          type="search"
+                          value={defenseSearch}
+                          onChange={(e) => setDefenseSearch(e.target.value)}
+                          placeholder="Search decision ID, agent, tool, resource, reason code..."
+                          aria-label="Search runtime defense decisions"
+                          style={{
+                            flex: "1 1 220px",
+                            padding: "0.4rem 0.6rem",
+                            borderRadius: "6px",
+                            border: "1px solid rgba(148,163,184,0.3)",
+                            background: "rgba(15,23,42,0.65)",
+                            color: "inherit",
+                          }}
+                        />
+                        <select
+                          aria-label="Filter by operating mode"
+                          value={defenseModeFilter}
+                          onChange={(e) => setDefenseModeFilter(e.target.value)}
+                          style={{
+                            padding: "0.4rem 0.6rem",
+                            borderRadius: "6px",
+                            border: "1px solid rgba(148,163,184,0.3)",
+                            background: "rgba(15,23,42,0.85)",
+                            color: "inherit",
+                          }}
+                        >
+                          <option value="ALL">All Modes</option>
+                          <option value="OBSERVE">OBSERVE</option>
+                          <option value="SHADOW">SHADOW (Simulation)</option>
+                          <option value="APPROVAL">APPROVAL (Synthetic)</option>
+                          <option value="ENFORCE">ENFORCE (Synthetic)</option>
+                        </select>
+                        <select
+                          aria-label="Filter by policy decision"
+                          value={defenseVerdictFilter}
+                          onChange={(e) => setDefenseVerdictFilter(e.target.value)}
+                          style={{
+                            padding: "0.4rem 0.6rem",
+                            borderRadius: "6px",
+                            border: "1px solid rgba(148,163,184,0.3)",
+                            background: "rgba(15,23,42,0.85)",
+                            color: "inherit",
+                          }}
+                        >
+                          <option value="ALL">All Decisions</option>
+                          <option value="ALLOW">ALLOW</option>
+                          <option value="FLAG">FLAG</option>
+                          <option value="REQUIRE_APPROVAL">REQUIRE_APPROVAL</option>
+                          <option value="BLOCK">BLOCK</option>
+                        </select>
+                      </div>
+
+                      <div className="entity-list">
+                        {filteredDefenseDecisions.length === 0 ? (
+                          <div className="empty-inline" role="status">
+                            No runtime defense decisions match the selected filter for run {data.runId}.
+                          </div>
+                        ) : (
+                          filteredDefenseDecisions.map((dec) => {
+                            const isSelected = activeDefenseDecision?.decision_id === dec.decision_id;
+                            const postureBadge = dec.simulated_only
+                              ? "SIMULATION ONLY (enforced=false)"
+                              : dec.enforced
+                                ? "SYNTHETIC ENFORCED (TEST ENV)"
+                                : "AUTHORIZED LEASE";
+                            return (
+                              <div
+                                key={dec.decision_id}
+                                className={`entity-card ${isSelected ? "selected-row" : ""}`}
+                                onClick={() => setSelectedDecisionId(dec.decision_id)}
+                                role="button"
+                                tabIndex={0}
+                                aria-pressed={isSelected}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter" || e.key === " ") {
+                                    e.preventDefault();
+                                    setSelectedDecisionId(dec.decision_id);
+                                  }
+                                }}
+                              >
+                                <div className="entity-card-head">
+                                  <div>
+                                    <span className="entity-type-tag">{postureBadge}</span>
+                                    <h4>
+                                      {dec.requested_tool} &rarr; {dec.resource_id}
+                                    </h4>
+                                    <code>
+                                      {dec.decision_id} &middot; {dec.agent_instance_id} &middot; policy{" "}
+                                      {dec.policy_version}
+                                    </code>
+                                  </div>
+                                  <span
+                                    className={`severity-pill ${
+                                      dec.decision === "BLOCK"
+                                        ? "critical"
+                                        : dec.decision === "REQUIRE_APPROVAL"
+                                          ? "high"
+                                          : dec.decision === "FLAG"
+                                            ? "medium"
+                                            : "info"
+                                    }`}
+                                  >
+                                    {dec.operating_mode} : {dec.decision}
+                                  </span>
+                                </div>
+                                <div className="entity-meta-grid">
+                                  <div>
+                                    <span>Reason Codes</span>
+                                    <strong>{dec.reason_codes.join(", ") || "NONE"}</strong>
+                                  </div>
+                                  <div>
+                                    <span>Actual Execution Outcome</span>
+                                    <strong>
+                                      {dec.actual_execution_outcome} (backend_mutated={String(dec.backend_mutated)})
+                                    </strong>
+                                  </div>
+                                  <div>
+                                    <span>Evidence &amp; Latency</span>
+                                    <strong>
+                                      {dec.evidence_posture} &middot; {dec.evaluation_latency_ms.toFixed(2)} ms
+                                    </strong>
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+
+                      {activeDefenseDecision ? (
+                        <div className="entity-card" style={{ marginTop: "0.9rem" }} aria-label="Selected Decision Detail">
+                          <div className="entity-card-head">
+                            <div>
+                              <span className="entity-type-tag">DECISION DETAIL &amp; FORENSIC CORRELATION</span>
+                              <h4>{activeDefenseDecision.decision_id}</h4>
+                              <code>fingerprint: {activeDefenseDecision.action_fingerprint_sha256}</code>
+                            </div>
+                            <span className="severity-pill info">{activeDefenseDecision.evidence_posture}</span>
+                          </div>
+                          <div className="entity-meta-grid">
+                            <div>
+                              <span>Action / Grant</span>
+                              <strong>
+                                <code>{activeDefenseDecision.action_id}</code> &middot;{" "}
+                                <code>{activeDefenseDecision.grant_id ?? "none"}</code>
+                              </strong>
+                            </div>
+                            <div>
+                              <span>Policy &amp; Reason Codes</span>
+                              <strong>
+                                {activeDefenseDecision.policy_id}@{activeDefenseDecision.policy_version}:{" "}
+                                {activeDefenseDecision.reason_codes.join(", ")}
+                              </strong>
+                            </div>
+                            <div>
+                              <span>Disclosure</span>
+                              <strong>{activeDefenseDecision.disclosure ?? "Observation/simulation audit record."}</strong>
+                            </div>
+                          </div>
+                          <div className="entity-card-actions" style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                            <button
+                              type="button"
+                              className="subview-action-btn"
+                              onClick={() =>
+                                inspectInGraph(
+                                  incident.evidence_event_ids,
+                                  `Decision ${activeDefenseDecision.decision_id}`,
+                                  "Causal Graph"
+                                )
+                              }
+                            >
+                              Open Causal Graph Link
+                            </button>
+                            <button
+                              type="button"
+                              className="subview-action-btn"
+                              onClick={() =>
+                                inspectInGraph(
+                                  incident.evidence_event_ids,
+                                  `Authority for ${activeDefenseDecision.decision_id}`,
+                                  "Authority Graph"
+                                )
+                              }
+                            >
+                              Open Authority Graph Link
+                            </button>
+                            <button
+                              type="button"
+                              className="subview-secondary-btn"
+                              onClick={() => setActiveView("Incidents")}
+                            >
+                              View Correlated Incident ({activeDefenseDecision.incident_id ?? incident.incident_id})
+                            </button>
+                          </div>
+                        </div>
+                      ) : null}
+
+                      <div className="entity-meta-grid" style={{ marginTop: "0.9rem" }}>
+                        <div>
+                          <span>Human Approval Queue ({data.runtimeDefense.approvals.length})</span>
+                          <strong>
+                            {data.runtimeDefense.approvals.length === 0
+                              ? "No pending or historical approvals for this run"
+                              : data.runtimeDefense.approvals
+                                  .map((a) => `${a.approval_id} [${a.status}]`)
+                                  .join(", ")}
+                          </strong>
+                        </div>
+                        <div>
+                          <span>Synthetic Agent Restrictions &amp; Delegation Freezes ({data.runtimeDefense.containment.length})</span>
+                          <strong>
+                            {data.runtimeDefense.containment.length === 0
+                              ? "No active synthetic restrictions or freezes for this run"
+                              : data.runtimeDefense.containment
+                                  .map((c) => `${c.containment_id}: ${c.action_type} on ${c.target_id} [${c.status}]`)
+                                  .join(", ")}
+                          </strong>
+                        </div>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="empty-inline" role="status">
+                      Runtime Defense summary is unavailable on this gateway; default mode remains OBSERVE.
+                    </div>
+                  )}
                 </div>
               </div>
             ) : (

@@ -11,6 +11,11 @@ from packages.rate_limit import ProcessLocalRateLimitMiddleware
 
 from packages.schemas import SecurityEvent
 
+from .defense_api import (
+    admin_defense_router,
+    internal_defense_router,
+    operator_defense_router,
+)
 from .dependencies import check_neo4j, check_postgres, get_event_store
 from .event_store import DuplicateEventError, EventStore
 from .operator_api import router as operator_router
@@ -18,8 +23,8 @@ from .operator_auth import OperatorAPIError
 
 app = FastAPI(
     title="Agent Black Box API",
-    version="1.1.0",
-    description="Security-grade causal flight recorder and read-only operator API for autonomous AI agents.",
+    version="1.2.0",
+    description="Security-grade causal flight recorder, runtime defense engine, and read-only operator API for autonomous AI agents.",
 )
 
 install_observability(app, service_name="api")
@@ -34,7 +39,7 @@ app.add_middleware(
 
 app.add_middleware(
     ProcessLocalRateLimitMiddleware,
-    protected_prefixes=("/v1/", "/operator/v1/"),
+    protected_prefixes=("/v1/", "/operator/v1/", "/admin/defense/v1/"),
     max_requests=60,
     window_seconds=60,
     max_buckets=4096,
@@ -57,6 +62,9 @@ async def _handle_operator_api_error(_request: Request, exc: OperatorAPIError) -
 
 
 app.include_router(operator_router)
+app.include_router(operator_defense_router)
+app.include_router(internal_defense_router)
+app.include_router(admin_defense_router)
 
 
 @app.get("/")

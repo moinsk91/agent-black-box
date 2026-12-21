@@ -123,6 +123,107 @@ export type AvailableRunOption = {
   resourceIds: string[];
 };
 
+export type RuntimeDefenseDecisionItem = {
+  decision_id: string;
+  action_id: string;
+  run_id: string;
+  session_id: string;
+  agent_instance_id: string;
+  agent_definition_id?: string;
+  service_identity_id?: string | null;
+  grant_id?: string | null;
+  requested_tool: string;
+  requested_operation: string;
+  resource_id: string;
+  tool_sensitivity_tier?: string;
+  operating_mode: "OBSERVE" | "SHADOW" | "APPROVAL" | "ENFORCE";
+  decision: "ALLOW" | "FLAG" | "REQUIRE_APPROVAL" | "BLOCK" | "OBSERVED_ONLY";
+  simulated_only: boolean;
+  enforced: boolean;
+  non_overridable?: boolean;
+  policy_id: string;
+  policy_version: string;
+  action_fingerprint_sha256: string;
+  matched_rule_ids?: string[];
+  reason_codes: string[];
+  evidence_posture: string;
+  evidence_complete?: boolean;
+  evaluation_latency_ms: number;
+  actual_execution_outcome: string;
+  backend_mutated: boolean;
+  approval_id?: string | null;
+  lease_id?: string | null;
+  incident_id?: string | null;
+  disclosure?: string;
+  created_at_utc: string;
+};
+
+export type RuntimeDefenseApprovalItem = {
+  approval_id: string;
+  decision_id: string;
+  action_id: string;
+  run_id: string;
+  requested_by_agent: string;
+  requested_tool: string;
+  requested_operation: string;
+  resource_id: string;
+  policy_version: string;
+  status: "PENDING" | "APPROVED" | "REJECTED" | "EXPIRED" | "CANCELLED" | "CONSUMED";
+  non_overridable: boolean;
+  reason_codes: string[];
+  expires_at_utc: string;
+  created_at_utc: string;
+};
+
+export type RuntimeDefenseContainmentItem = {
+  containment_id: string;
+  run_id: string;
+  target_type: "AGENT" | "GRANT" | "DELEGATION" | "SWARM_CLUSTER";
+  target_id: string;
+  action_type: string;
+  status: "ACTIVE" | "RESUMED" | "ADVISORY";
+  restricted_capabilities: string[];
+  affected_agents: string[];
+  reason_codes: string[];
+  swarm_evidence_status: string;
+  initiated_by: string;
+  synthetic_only: boolean;
+  notes?: string;
+  created_at_utc: string;
+};
+
+export type RuntimeDefenseDashboardPayload = {
+  metrics: {
+    operating_mode: string;
+    production_enforcement_enabled: boolean;
+    synthetic_active_enforcement_enabled: boolean;
+    active_policy_id: string;
+    active_policy_version: string;
+    active_policy_integrity_sha256: string;
+    total_evaluated_actions: number;
+    allowed_actions: number;
+    flagged_actions: number;
+    approval_required_actions: number;
+    simulated_shadow_block_decisions: number;
+    actual_synthetic_enforced_blocks: number;
+    pending_approvals: number;
+    active_agent_restrictions: number;
+    active_delegation_freezes: number;
+    evidence_complete_ratio: number;
+    latency: {
+      min_ms: number;
+      median_ms: number;
+      mean_ms: number;
+      p95_ms: number;
+      p99_ms: number;
+      max_ms: number;
+    };
+  };
+  decisions: RuntimeDefenseDecisionItem[];
+  approvals: RuntimeDefenseApprovalItem[];
+  containment: RuntimeDefenseContainmentItem[];
+};
+
 export type DashboardDataState =
   | "ok"
   | "zero_incidents"
@@ -337,8 +438,8 @@ export type DashboardData = {
     observed: boolean;
     eventId?: string;
     enforcementEventId?: string;
-    decision: "allow" | "block" | "unknown";
-    mode: "disabled" | "observe" | "enforce" | "unknown";
+    decision: "allow" | "block" | "unknown" | "flag" | "require_approval";
+    mode: "disabled" | "observe" | "enforce" | "unknown" | "shadow" | "approval";
     enforced: boolean;
     evaluatorId?: string;
     reasonCodes: string[];
@@ -347,6 +448,7 @@ export type DashboardData = {
     confidence?: number;
     integrity?: string;
   };
+  runtimeDefense?: RuntimeDefenseDashboardPayload;
   telemetryProvenance?: TelemetryProvenanceSummary;
   detections: Detection[];
   metrics: {

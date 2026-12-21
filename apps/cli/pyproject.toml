@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "abbx-cli"
-version = "0.2.0"
-description = "Cross-platform security forensics and causal observability CLI for Agent Black Box (ABBX AI)."
+version = "0.3.0"
+description = "Cross-platform security forensics, runtime defense telemetry, and causal observability CLI for Agent Black Box (ABBX AI)."
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.11"

@@ -2,16 +2,33 @@
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
 
-"""ABBX Runtime Defense Engine — Isolated Phase 4 Policy Foundation (OBSERVE & SHADOW only).
+"""ABBX Runtime Defense Engine (v1.2.0 — Persistent Shadow Telemetry & Controlled Synthetic Active Enforcement).
 
-Safety Invariant:
-- Only `OperatingMode.OBSERVE` (default) and `OperatingMode.SHADOW` (counterfactual simulation)
-  are active in this package.
-- `OperatingMode.APPROVAL` and `OperatingMode.ENFORCE` are reserved for a future phase and raise
-  `ModeUnavailableError`.
-- No decision produced by this package intercepts or alters live MCP or agent tool execution.
+Safety Invariants:
+- Default operating mode is `OperatingMode.OBSERVE` (observation-only, zero interception).
+- `OperatingMode.SHADOW` records persistent counterfactual policy decisions (`simulated_only=True`,
+  `enforced=False`) without altering tool execution.
+- `OperatingMode.APPROVAL` and `OperatingMode.ENFORCE` are strictly restricted to isolated synthetic
+  test environments (`enable_synthetic_active_enforcement=True` / `ABB_ENABLE_SYNTHETIC_ACTIVE_ENFORCEMENT=true`)
+  and raise `ProductionEnforcementBlockedError` unconditionally whenever `APP_ENV=production`.
 """
 
+from .authority import (
+    DEFAULT_TRUSTED_ISSUERS,
+    TOOL_TO_CAPABILITY_MAP,
+    TrustedAuthorityResolution,
+    TrustedIdentityAndAuthorityValidator,
+)
+from .coordinator import (
+    SYNTHETIC_ENFORCEMENT_DISCLOSURE,
+    AdminAuthorizationError,
+    CoordinatorEvaluationResult,
+    DefenseSecurityError,
+    ProductionEnforcementBlockedError,
+    RuntimeDefenseCoordinator,
+    ensure_mode_permitted,
+    require_admin_principal,
+)
 from .engine import (
     FalsePositiveFeedback,
     FalsePositiveReporter,
@@ -21,15 +38,40 @@ from .engine import (
 )
 from .models import (
     ActionEvidenceProvenance,
+    AdminPrincipal,
     AgentIdentityBinding,
+    ApprovalDecisionRecord,
+    ApprovalRequestRecord,
+    ApprovalStatus,
+    AuthorityGrantStatus,
+    AuthorityRevocationRecord,
     AuthorityScopeEnvelope,
+    ContainmentActionRecord,
+    ContainmentActionType,
+    ContainmentStatus,
+    ContainmentTargetType,
+    DefenseEvidenceReference,
     DelegationHop,
+    ExecutionLeaseRecord,
+    IdempotencyLedgerRecord,
     InputTrustClassification,
+    LeaseStatus,
     OperatingMode,
+    PersistedDefenseDecision,
+    PolicyActivationRecord,
+    PolicyLifecycleState,
+    PolicyMetadataRecord,
+    PolicyRollbackRecord,
+    PolicyVersionRecord,
     PreExecutionActionEnvelope,
     RuntimeDefenseDecisionRecord,
     SensitiveToolTier,
     SimulatedDecision,
+    SwarmDefenseEvaluation,
+    SwarmEvidenceStatus,
+    SwarmSignalInput,
+    TrustedAuthorityGrant,
+    TrustedTransportCaller,
 )
 from .policy import (
     DefensePolicyBundle,
@@ -39,27 +81,82 @@ from .policy import (
     build_default_shadow_policy_bundle,
     detect_policy_conflicts,
 )
+from .storage import (
+    ApprovalTransitionConflictError,
+    DefenseStorageError,
+    DuplicateActionConflictError,
+    InMemoryRuntimeDefenseStore,
+    LeaseConsumptionConflictError,
+    PostgresRuntimeDefenseStore,
+    RuntimeDefenseStore,
+    SqliteDurableRuntimeDefenseStore,
+)
 
 __all__ = [
     "ActionEvidenceProvenance",
+    "AdminAuthorizationError",
+    "AdminPrincipal",
     "AgentIdentityBinding",
+    "ApprovalDecisionRecord",
+    "ApprovalRequestRecord",
+    "ApprovalStatus",
+    "ApprovalTransitionConflictError",
+    "AuthorityGrantStatus",
+    "AuthorityRevocationRecord",
     "AuthorityScopeEnvelope",
+    "ContainmentActionRecord",
+    "ContainmentActionType",
+    "ContainmentStatus",
+    "ContainmentTargetType",
+    "CoordinatorEvaluationResult",
+    "DEFAULT_TRUSTED_ISSUERS",
+    "DefenseEvidenceReference",
     "DefensePolicyBundle",
+    "DefenseSecurityError",
+    "DefenseStorageError",
     "DelegationHop",
+    "DuplicateActionConflictError",
+    "ExecutionLeaseRecord",
     "FalsePositiveFeedback",
     "FalsePositiveReporter",
+    "IdempotencyLedgerRecord",
+    "InMemoryRuntimeDefenseStore",
     "InputTrustClassification",
+    "LeaseConsumptionConflictError",
+    "LeaseStatus",
     "ModeUnavailableError",
     "OperatingMode",
+    "PersistedDefenseDecision",
+    "PolicyActivationRecord",
     "PolicyConflict",
     "PolicyExceptionRule",
+    "PolicyLifecycleState",
+    "PolicyMetadataRecord",
+    "PolicyRollbackRecord",
     "PolicyRule",
+    "PolicyVersionRecord",
+    "PostgresRuntimeDefenseStore",
     "PreExecutionActionEnvelope",
+    "ProductionEnforcementBlockedError",
+    "RuntimeDefenseCoordinator",
     "RuntimeDefenseDecisionRecord",
     "RuntimeDefenseEngine",
+    "RuntimeDefenseStore",
+    "SYNTHETIC_ENFORCEMENT_DISCLOSURE",
     "SensitiveToolTier",
     "SimulatedDecision",
     "SimulationDatasetMetrics",
+    "SqliteDurableRuntimeDefenseStore",
+    "SwarmDefenseEvaluation",
+    "SwarmEvidenceStatus",
+    "SwarmSignalInput",
+    "TOOL_TO_CAPABILITY_MAP",
+    "TrustedAuthorityGrant",
+    "TrustedAuthorityResolution",
+    "TrustedIdentityAndAuthorityValidator",
+    "TrustedTransportCaller",
     "build_default_shadow_policy_bundle",
     "detect_policy_conflicts",
+    "ensure_mode_permitted",
+    "require_admin_principal",
 ]
