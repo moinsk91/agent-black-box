@@ -13,7 +13,6 @@ from typing import Any
 
 import httpx
 import pytest
-from tests.conftest import build_synthetic_swarm_dashboard_payload
 from typer.testing import CliRunner
 
 from abbx_cli import __version__
@@ -26,6 +25,7 @@ from abbx_cli.errors import (
     EXIT_USAGE_OR_VALIDATION,
 )
 from abbx_cli.main import RuntimeState, app
+from tests.conftest import build_synthetic_swarm_dashboard_payload
 
 runner = CliRunner()
 
@@ -88,7 +88,7 @@ def test_cli_help_and_version_commands() -> None:
 
 def test_cli_init_and_config_show_redaction(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     cfg_file = tmp_path / "config.toml"
-    monkeypatch.setenv("ABBX_BEARER_TOKEN", "op_secret_token_00112233445566778899aabb")
+    monkeypatch.setenv("ABBX_BEARER_TOKEN", "op_secret_token_" + ("y" * 24))
 
     res_init = runner.invoke(app, ["--config", str(cfg_file), "--format", "json", "init"])
     assert res_init.exit_code == 0

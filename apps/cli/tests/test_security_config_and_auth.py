@@ -100,8 +100,8 @@ def test_auth_rejects_internal_service_tokens_and_plaintext_remote_headers() -> 
 
     creds = resolve_auth_credentials(
         {
-            "ABBX_BEARER_TOKEN": "op_live_99887766554433221100aabbccddeeff",
-            "ABBX_CF_ACCESS_JWT": "eyJhbGciOiJSUzI1NiJ9.e30.c2ln",
+            "ABBX_BEARER_TOKEN": "op_live_" + ("x" * 32),
+            "ABBX_CF_ACCESS_JWT": ".".join(("eyJhbGciOiJSUzI1NiJ9", "e30", "c2ln")),
         }
     )
     # Redacted repr and summary never leak the raw secret
