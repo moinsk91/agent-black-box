@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "abbx-runtime-defense"
-version = "0.1.0"
+version = "0.2.0"
 description = "Cooperative MCP runtime security, shadow policy evaluation, and synthetic enforcement SDK for Agent Black Box (ABBX AI)."
 readme = "README.md"
 license = { text = "Apache-2.0" }

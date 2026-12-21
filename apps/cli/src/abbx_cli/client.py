@@ -1017,3 +1017,35 @@ class AbbxClient:
             summary["local_services"] = svc_results
 
         return summary
+
+    # --- v1.4.0 Read-Only Enterprise & Distributed Operator API Methods (Batch 25) ---
+
+    def _operator_defense_get(self, subpath: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+        url = f"{self._config.base_url}/operator/v1/defense/{subpath.lstrip('/')}"
+        return self._get_json(url, params=params)
+
+    def list_defense_tenants(self) -> dict[str, Any]:
+        return self._operator_defense_get("tenants")
+
+    def list_identity_providers(self) -> dict[str, Any]:
+        return self._operator_defense_get("identity-providers")
+
+    def list_identity_operations(self, *, tenant_id: str | None = None) -> dict[str, Any]:
+        params = {"tenant_id": tenant_id} if tenant_id else None
+        return self._operator_defense_get("identity-operations", params=params)
+
+    def list_managed_workloads(self, *, tenant_id: str | None = None) -> dict[str, Any]:
+        params = {"tenant_id": tenant_id} if tenant_id else None
+        return self._operator_defense_get("workloads", params=params)
+
+    def get_network_containment(self) -> dict[str, Any]:
+        return self._operator_defense_get("network-containment")
+
+    def get_distributed_cache_health(self) -> dict[str, Any]:
+        return self._operator_defense_get("distributed-cache")
+
+    def get_shared_rate_limits(self) -> dict[str, Any]:
+        return self._operator_defense_get("shared-rate-limits")
+
+    def get_distributed_containment(self) -> dict[str, Any]:
+        return self._operator_defense_get("distributed-containment")

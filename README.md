@@ -1,13 +1,13 @@
-# ABBX AI — Agent Black Box (`v1.3.0-dev` Generic MCP Runtime Defense Branch)
+# ABBX AI — Agent Black Box (`v1.4.0-dev` Enterprise Identity, Runtime Isolation & Distributed Defense Branch)
 
 [![Clean-host validation](https://github.com/moinsk91/agent-black-box/actions/workflows/ci.yml/badge.svg)](https://github.com/moinsk91/agent-black-box/actions/workflows/ci.yml)
 [![ABBX CLI Multi-OS Validation](https://github.com/moinsk91/agent-black-box/actions/workflows/cli-ci.yml/badge.svg)](https://github.com/moinsk91/agent-black-box/actions/workflows/cli-ci.yml)
-[![Runtime Defense v1.3.0 Validation](https://github.com/moinsk91/agent-black-box/actions/workflows/runtime-defense-ci.yml/badge.svg)](https://github.com/moinsk91/agent-black-box/actions/workflows/runtime-defense-ci.yml)
+[![Runtime Defense v1.4.0 Validation](https://github.com/moinsk91/agent-black-box/actions/workflows/runtime-defense-ci.yml/badge.svg)](https://github.com/moinsk91/agent-black-box/actions/workflows/runtime-defense-ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-**Open-source AI agent security forensics, causal observability, cooperative Generic MCP Security Gateway, Python & TypeScript Runtime Defense SDKs, persistent shadow policy telemetry, and multi-agent incident investigation by [ABBX AI](https://abbxai.com) (Syntral Technologies LLC).**
+**Open-source AI agent security forensics, causal observability, cooperative Generic MCP Security Gateway, Python & TypeScript Runtime Defense SDKs (`v0.2.0`), multi-tenant RBAC, distributed authority cache & shared rate limiting, mock-validated enterprise identity adapters, disposable container/network isolation, and multi-agent incident investigation by [ABBX AI](https://abbxai.com) (Syntral Technologies LLC).**
 
-Official Website: [https://abbxai.com](https://abbxai.com) · Stable Release: [`v1.0.0`](https://github.com/moinsk91/agent-black-box/releases/tag/v1.0.0) · v1.3.0 Gateway & SDK Architecture (10 Mermaid Diagrams): [`docs/architecture/RUNTIME_DEFENSE_V130_GATEWAY_AND_SDKS.md`](docs/architecture/RUNTIME_DEFENSE_V130_GATEWAY_AND_SDKS.md) · Developer Integration Guide: [`docs/DEVELOPER_INTEGRATION_AND_SDK_GUIDE.md`](docs/DEVELOPER_INTEGRATION_AND_SDK_GUIDE.md) · License: [Apache License 2.0](LICENSE)
+Official Website: [https://abbxai.com](https://abbxai.com) · Stable Release: [`v1.0.0`](https://github.com/moinsk91/agent-black-box/releases/tag/v1.0.0) · v1.4.0 Distributed Defense Architecture (12 Mermaid Diagrams): [`docs/architecture/DISTRIBUTED_RUNTIME_DEFENSE_V140.md`](docs/architecture/DISTRIBUTED_RUNTIME_DEFENSE_V140.md) · v1.3.0 Gateway & SDK Architecture: [`docs/architecture/RUNTIME_DEFENSE_V130_GATEWAY_AND_SDKS.md`](docs/architecture/RUNTIME_DEFENSE_V130_GATEWAY_AND_SDKS.md) · Developer Integration Guide: [`docs/DEVELOPER_INTEGRATION_AND_SDK_GUIDE.md`](docs/DEVELOPER_INTEGRATION_AND_SDK_GUIDE.md) · License: [Apache License 2.0](LICENSE)
 
 **Agent Black Box** records structured security telemetry across multi-agent delegations, Model Context Protocol (MCP) tool calls, untrusted external inputs, and backend state mutations—projecting them into a **Neo4j causal & authority graph**, evaluating deterministic **security detections**, correlating **incidents**, and exposing both an interactive **Next.js investigation console** and the read-only **ABBX CLI (`abbx`)** backed by the dedicated **Operator API (`/operator/v1/*`)**.
 

@@ -1,0 +1,36 @@
+{
+  "contract_version": "1.4",
+  "backward_compatible_with": ["1.3"],
+  "canonicalization": {
+    "encoding": "UTF-8",
+    "sort_keys": true,
+    "separators": [",", ":"],
+    "reject_duplicate_keys": true,
+    "reject_nan_and_infinity": true,
+    "normalize_negative_zero": true,
+    "max_payload_bytes": 32768
+  },
+  "contracts": {
+    "tenant_context": {
+      "required": ["contract_version", "tenant_id", "principal_id", "role", "authenticated_via"]
+    },
+    "identity_provider_capabilities": {
+      "required": ["contract_version", "provider_id", "externally_validated", "supports_session_invalidation", "supports_reversible_recovery"]
+    },
+    "identity_containment_operation": {
+      "required": ["contract_version", "operation_id", "tenant_id", "provider_id", "operation_type", "principal_id", "status", "reversible", "evidence_hash_sha256"]
+    },
+    "workload_registration": {
+      "required": ["contract_version", "workload_id", "tenant_id", "container_id", "ownership_label", "non_root_uid", "privileged", "docker_socket_mounted"]
+    },
+    "isolation_acknowledgment": {
+      "required": ["contract_version", "ack_id", "workload_id", "tenant_id", "action", "status", "confirmed_state", "evidence_hash_sha256"]
+    },
+    "distributed_containment_record": {
+      "required": ["contract_version", "intent_id", "tenant_id", "scope_type", "status", "confirmed_gateways", "unreachable_gateways", "advisory_unintegrated_targets"]
+    },
+    "recovery_evidence": {
+      "required": ["contract_version", "event_id", "tenant_id", "action", "status", "forensic_records_preserved", "irreversible_idp_ops_auto_reversed"]
+    }
+  }
+}

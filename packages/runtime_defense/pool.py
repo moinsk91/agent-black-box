@@ -144,6 +144,7 @@ class DefenseConnectionPool:
         self._lazy_open = bool(lazy_open)
         self._backend_driver = "uninitialized"
         self._pg_pool: Any = None
+        self._conn_last_used: dict[int, float] = {}
         self._fallback_queue: queue.LifoQueue[tuple[Any, float]] | None = None
         self._fallback_created: int = 0
 
@@ -184,11 +185,17 @@ class DefenseConnectionPool:
                 import psycopg_pool  # type: ignore[import-not-found]
                 from psycopg.rows import dict_row
 
-                check_cb = (
-                    psycopg_pool.ConnectionPool.check_connection
-                    if self._config.health_check_on_checkout
-                    else None
-                )
+                threshold = self._config.health_check_idle_threshold_seconds
+                last_used_map = self._conn_last_used
+
+                def _idle_aware_check(conn: Any) -> None:
+                    now_m = time.monotonic()
+                    last_m = last_used_map.get(id(conn), 0.0)
+                    if conn.closed or (now_m - last_m) >= threshold:
+                        psycopg_pool.ConnectionPool.check_connection(conn)
+                    last_used_map[id(conn)] = now_m
+
+                check_cb = _idle_aware_check if self._config.health_check_on_checkout else None
                 self._pg_pool = psycopg_pool.ConnectionPool(
                     conninfo=self._dsn,
                     min_size=self._config.min_size,
@@ -330,6 +337,7 @@ class DefenseConnectionPool:
                             pass
                         raise
                     finally:
+                        self._conn_last_used[id(conn)] = time.monotonic()
                         self._record_release(rolled_back=rolled_back)
             except psycopg_pool.PoolTimeout as exc:
                 with self._metrics_lock:

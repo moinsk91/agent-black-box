@@ -32,6 +32,7 @@ from abbx_cli.commands.defense import (
     execute_defense_status,
     execute_defense_tools,
     execute_defense_unknown_outcomes,
+    execute_defense_v140_panel,
     execute_defense_watch,
 )
 from abbx_cli.commands.export import execute_export_incident, execute_export_run
@@ -891,6 +892,122 @@ def cmd_defense_shadow_reports(ctx: typer.Context) -> None:
         client, _cfg, _auth = st.make_client()
         with client:
             execute_defense_shadow_reports(st.out, client)
+
+    _guard(st, _run)
+
+
+@defense_app.command("tenants")
+def cmd_defense_tenants(ctx: typer.Context) -> None:
+    """List tenant workspaces and supported RBAC roles (read-only)."""
+    st = _state(ctx)
+
+    def _run() -> None:
+        client, _cfg, _auth = st.make_client()
+        with client:
+            execute_defense_v140_panel(st.out, client.list_defense_tenants(), title="Tenant Inventory")
+
+    _guard(st, _run)
+
+
+@defense_app.command("identity-providers")
+def cmd_defense_identity_providers(ctx: typer.Context) -> None:
+    """Inspect enterprise identity provider adapter capabilities and validation disclosures."""
+    st = _state(ctx)
+
+    def _run() -> None:
+        client, _cfg, _auth = st.make_client()
+        with client:
+            execute_defense_v140_panel(st.out, client.list_identity_providers(), title="Identity Providers")
+
+    _guard(st, _run)
+
+
+@defense_app.command("identity-ops")
+def cmd_defense_identity_ops(
+    ctx: typer.Context,
+    tenant_id: str | None = typer.Option(None, "--tenant-id", help="Optional tenant filter."),
+) -> None:
+    """Inspect identity containment operation states and reconciliation history."""
+    st = _state(ctx)
+
+    def _run() -> None:
+        client, _cfg, _auth = st.make_client()
+        with client:
+            execute_defense_v140_panel(
+                st.out, client.list_identity_operations(tenant_id=tenant_id), title="Identity Operations"
+            )
+
+    _guard(st, _run)
+
+
+@defense_app.command("workloads")
+def cmd_defense_workloads(
+    ctx: typer.Context,
+    tenant_id: str | None = typer.Option(None, "--tenant-id", help="Optional tenant filter."),
+) -> None:
+    """List registered disposable workloads and container isolation status."""
+    st = _state(ctx)
+
+    def _run() -> None:
+        client, _cfg, _auth = st.make_client()
+        with client:
+            execute_defense_v140_panel(
+                st.out, client.list_managed_workloads(tenant_id=tenant_id), title="Managed Workloads"
+            )
+
+    _guard(st, _run)
+
+
+@defense_app.command("network-egress")
+def cmd_defense_network_egress(ctx: typer.Context) -> None:
+    """Inspect default-deny disposable network egress containment posture."""
+    st = _state(ctx)
+
+    def _run() -> None:
+        client, _cfg, _auth = st.make_client()
+        with client:
+            execute_defense_v140_panel(st.out, client.get_network_containment(), title="Network Egress Containment")
+
+    _guard(st, _run)
+
+
+@defense_app.command("cache-health")
+def cmd_defense_cache_health(ctx: typer.Context) -> None:
+    """Inspect distributed PostgreSQL authority cache generation and invalidation health."""
+    st = _state(ctx)
+
+    def _run() -> None:
+        client, _cfg, _auth = st.make_client()
+        with client:
+            execute_defense_v140_panel(st.out, client.get_distributed_cache_health(), title="Distributed Cache Health")
+
+    _guard(st, _run)
+
+
+@defense_app.command("rate-limits")
+def cmd_defense_rate_limits(ctx: typer.Context) -> None:
+    """Inspect shared multi-instance rate limiter configuration and counters."""
+    st = _state(ctx)
+
+    def _run() -> None:
+        client, _cfg, _auth = st.make_client()
+        with client:
+            execute_defense_v140_panel(st.out, client.get_shared_rate_limits(), title="Shared Rate Limits")
+
+    _guard(st, _run)
+
+
+@defense_app.command("distributed-containment")
+def cmd_defense_distributed_containment(ctx: typer.Context) -> None:
+    """Inspect distributed multi-gateway containment intents and acknowledgments."""
+    st = _state(ctx)
+
+    def _run() -> None:
+        client, _cfg, _auth = st.make_client()
+        with client:
+            execute_defense_v140_panel(
+                st.out, client.get_distributed_containment(), title="Distributed Containment"
+            )
 
     _guard(st, _run)
 

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "abbx-cli"
-version = "0.4.0"
+version = "0.5.0"
 description = "Cross-platform security forensics, runtime defense telemetry, and causal observability CLI for Agent Black Box (ABBX AI)."
 readme = "README.md"
 license = "Apache-2.0"

@@ -145,6 +145,56 @@ from .tool_registry import (
     sanitize_untrusted_tool_metadata,
     validate_arguments_against_schema,
 )
+from .identity_adapters import (
+    CloudflareAccessIdentityAdapter,
+    EnterpriseIdentityAdapter,
+    IRREVERSIBLE_IDENTITY_OPERATIONS,
+    IdentityControlOperationRecord,
+    IdentityControlPlaneError,
+    IdentityOperationResult,
+    IdentityOperationStatus,
+    IdentityOperationType,
+    IdentityPrincipalKind,
+    IdentityProviderCapabilities,
+    IdentitySecurityControlPlane,
+    MicrosoftEntraIdAdapter,
+    OktaIdentityAdapter,
+)
+from .isolation_network import (
+    ContainerIsolationAck,
+    ContainerRuntimeDriver,
+    DefaultDenyNetworkEgressManager,
+    DisposableContainerIsolationAdapter,
+    DockerCliDisposableDriver,
+    GatewayBoundaryAuthenticator,
+    InMemoryMockContainerDriver,
+    IsolationSecurityError,
+    ManagedWorkloadRecord,
+    NetworkEgressPolicyRecord,
+    WorkloadIsolationState,
+)
+from .multitenant_distributed import (
+    DistributedAuthorityCache,
+    DistributedRateLimitDecision,
+    PostgresGenerationBackend,
+    ROLE_SCOPES,
+    SharedDistributedRateLimiter,
+    SharedGenerationBackend,
+    TenantRbacAuthorizer,
+    TenantRole,
+    TenantScopedPrincipal,
+    TenantSecurityError,
+)
+from .distributed_containment import (
+    DeterministicSwarmContainmentPlanner,
+    DistributedContainmentCoordinator,
+    DistributedContainmentError,
+    DistributedContainmentIntent,
+    DistributedContainmentStatus,
+    EmergencySafetyController,
+    RegisteredGatewayNode,
+    SwarmContainmentPlan,
+)
 
 __all__ = [
     "ActionEvidenceProvenance",

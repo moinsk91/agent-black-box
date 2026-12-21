@@ -17,6 +17,7 @@ services:
       - ./infrastructure/postgres/002_accounting_backend.sql:/docker-entrypoint-initdb.d/002_accounting_backend.sql:ro
       - ./infrastructure/postgres/004_runtime_defense.sql:/docker-entrypoint-initdb.d/004_runtime_defense.sql:ro
       - ./infrastructure/postgres/005_runtime_defense_v130.sql:/docker-entrypoint-initdb.d/005_runtime_defense_v130.sql:ro
+      - ./infrastructure/postgres/006_distributed_enterprise_v140.sql:/docker-entrypoint-initdb.d/006_distributed_enterprise_v140.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-agentbb} -d ${POSTGRES_DB:-agent_black_box}"]
       interval: 5s

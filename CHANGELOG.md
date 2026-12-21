@@ -4,6 +4,15 @@ All notable public changes to **Agent Black Box (ABBX AI)** are documented in th
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.4.0-dev] — 2026-12-22 (`feature/v1.4.0-distributed-runtime-defense` — Enterprise Identity Adapters, Disposable Container & Network Isolation, Multi-Tenant RBAC & Distributed Defense)
+
+### Added
+- **Enterprise Identity Adapter Contract & Optional Mock-Validated Providers (`packages/runtime_defense/identity_adapters.py`):** Added provider-independent `EnterpriseIdentityAdapter` (`REQUESTED`, `ACCEPTED_BY_PROVIDER`, `PROPAGATION_PENDING`, `CONFIRMED`, `FAILED`, `UNSUPPORTED`, `OUTCOME_UNKNOWN`), `MicrosoftEntraIdAdapter`, `OktaIdentityAdapter`, `CloudflareAccessIdentityAdapter`, and durable `IdentitySecurityControlPlane`. Live external IdP integrations remain externally unvalidated.
+- **Disposable Container Isolation, Default-Deny Network Egress & Gateway Bypass Prevention (`packages/runtime_defense/isolation_network.py` & `scripts/verify_ci_container_network_isolation.py`):** Added ownership-labeled (`abbx.managed=true`) container pause/resume/admission controls, isolated `--internal` test-network egress quarantine/recovery, and HMAC-SHA256 `GatewayBoundaryAuthenticator`.
+- **Multi-Tenant RBAC, Distributed Cache Invalidation, Shared Rate Limiting & Distributed Containment (`006_distributed_enterprise_v140.sql`, `multitenant_distributed.py`, `distributed_containment.py`):** Added non-destructive tenant evolution, 7 least-privilege roles with HMAC tenant-bound cursors, PostgreSQL durable generation cache invalidation + `NOTIFY` + dropped-notification recovery, shared PostgreSQL atomic rate limiting, multi-gateway containment coordination, advisory deterministic swarm planning, and emergency rollback to `OBSERVE`.
+- **High-Concurrency Pool Optimization & 32-Scenario Adversarial Suite (`pool.py`, `benchmark_v140_vs_v130.py`, `tests/adversarial/test_v140_adversarial_regression.py`):** Added idle-threshold-aware `psycopg_pool` checkout checks preserving full ACID `SELECT ... FOR UPDATE` durability, plus 32 adversarial scenarios and 14 failure-injection checks.
+- **Operator API (45 endpoints), ABBX CLI v0.5.0 (46 commands), SDKs v0.2.0 (`v1.4` contracts) & 12 Architecture Mermaid Diagrams (`docs/architecture/DISTRIBUTED_RUNTIME_DEFENSE_V140.md`).** Production autonomous enforcement remains strictly locked off (`OBSERVE` default).
+
 ## [1.3.0-dev] — 2026-12-22 (`feature/v1.3.0-generic-runtime-defense` — Generic MCP Security Gateway, Python & TypeScript SDKs, `psycopg_pool`, Crash-Consistent Journal & Cooperative Adapters)
 
 ### Added

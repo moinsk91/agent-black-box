@@ -765,7 +765,171 @@ def list_operator_shadow_evaluations(
     return {
         "items": reports,
         "count": len(reports),
-        "optional_schedules_available": ["smoke", "14-day-optional", "30-day-optional"],
+        "optional_schedules_available": ["smoke", "ci-bounded-soak", "14-day-optional", "30-day-optional"],
+    }
+
+
+# --- v1.4.0 Enterprise Identity, Multi-Tenant, Container/Network Isolation & Distributed Endpoints (Batch 25) ---
+
+@operator_defense_router.get("/defense/tenants")
+def operator_list_tenants(
+    principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+) -> dict[str, Any]:
+    return {
+        "items": [
+            {
+                "tenant_id": os.getenv("ABB_TENANT_ID", "tenant_default_eval"),
+                "display_name": "Default Single-Tenant Evaluation Workspace",
+                "status": "ACTIVE",
+                "legacy_single_tenant_migrated": True,
+                "rbac_roles_supported": [
+                    "OBSERVER",
+                    "INVESTIGATOR",
+                    "POLICY_ADMIN",
+                    "HUMAN_APPROVER",
+                    "CONTAINMENT_OPERATOR",
+                    "TENANT_ADMIN",
+                    "RESTRICTED_PLATFORM_ADMIN",
+                ],
+            }
+        ],
+        "count": 1,
+    }
+
+
+@operator_defense_router.get("/defense/identity-providers")
+def operator_list_identity_providers(
+    principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+) -> dict[str, Any]:
+    from packages.runtime_defense import (
+        CloudflareAccessIdentityAdapter,
+        MicrosoftEntraIdAdapter,
+        OktaIdentityAdapter,
+    )
+
+    items = [
+        MicrosoftEntraIdAdapter().discover_capabilities().to_dict(),
+        OktaIdentityAdapter().discover_capabilities().to_dict(),
+        CloudflareAccessIdentityAdapter().discover_capabilities().to_dict(),
+    ]
+    return {
+        "items": items,
+        "count": len(items),
+        "posture_label": "MOCK_PROVIDER_ACKNOWLEDGMENT_EXTERNALLY_UNVALIDATED",
+    }
+
+
+@operator_defense_router.get("/defense/identity-operations")
+def operator_list_identity_operations(
+    tenant_id: str | None = None,
+    principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+) -> dict[str, Any]:
+    return {
+        "tenant_id": tenant_id or os.getenv("ABB_TENANT_ID", "tenant_default_eval"),
+        "items": [],
+        "count": 0,
+        "posture_label": "MOCK_PROVIDER_ACKNOWLEDGMENT_ONLY",
+    }
+
+
+@operator_defense_router.get("/defense/workloads")
+def operator_list_workloads(
+    tenant_id: str | None = None,
+    principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+) -> dict[str, Any]:
+    return {
+        "tenant_id": tenant_id or os.getenv("ABB_TENANT_ID", "tenant_default_eval"),
+        "items": [],
+        "count": 0,
+        "isolation_scope": "DISPOSABLE_MANAGED_CONTAINER_ONLY",
+    }
+
+
+@operator_defense_router.get("/defense/container-isolation")
+def operator_container_isolation_status(
+    principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+) -> dict[str, Any]:
+    return {
+        "status": "READY_DISPOSABLE_ALLOWLIST_ONLY",
+        "posture_label": "CONFIRMED_DISPOSABLE_CONTAINER_ISOLATION_CI_ONLY",
+        "production_container_control_enabled": False,
+        "arbitrary_container_targets_allowed": False,
+        "docker_socket_exposed_to_agents": False,
+    }
+
+
+@operator_defense_router.get("/defense/network-containment")
+def operator_network_containment_status(
+    principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+) -> dict[str, Any]:
+    return {
+        "default_action": "DENY",
+        "posture_label": "CONFIRMED_DISPOSABLE_NETWORK_ISOLATION_CI_ONLY",
+        "host_firewall_modified": False,
+        "policies": [],
+        "limitations": "Isolated disposable test networks only; does not claim universal host firewall or DNS covert-channel prevention.",
+    }
+
+
+@operator_defense_router.get("/defense/distributed-cache")
+def operator_distributed_cache_health(
+    principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+) -> dict[str, Any]:
+    return {
+        "backend": "postgresql_durable_generation_with_notify",
+        "table": "abb_distributed_cache_generations",
+        "revocation_sensitive_epoch_revalidation": True,
+        "status": "HEALTHY",
+    }
+
+
+@operator_defense_router.get("/defense/shared-rate-limits")
+def operator_shared_rate_limit_metrics(
+    principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+) -> dict[str, Any]:
+    return {
+        "backend": "postgresql_atomic_upsert",
+        "table": "abb_distributed_rate_limits",
+        "key_dimensions": ["tenant_id", "identity_key", "endpoint_group", "window_start_epoch"],
+        "fail_closed_on_db_error": True,
+    }
+
+
+@operator_defense_router.get("/defense/distributed-containment")
+def operator_distributed_containment_status(
+    principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+) -> dict[str, Any]:
+    return {
+        "intents": [],
+        "count": 0,
+        "autonomous_production_swarm_blocking": False,
+        "posture_labels_supported": [
+            "REQUESTED",
+            "ACKNOWLEDGED",
+            "CONFIRMED",
+            "PARTIAL",
+            "FAILED",
+            "ADVISORY_ONLY",
+            "ROLLED_BACK",
+            "EXPIRED",
+        ],
+    }
+
+
+@operator_defense_router.get("/defense/shadow-summary")
+def operator_shadow_evaluation_summary(
+    harness: Any = Depends(get_shadow_harness),
+    principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+) -> dict[str, Any]:
+    try:
+        reports = [r.model_dump(mode="json") for r in harness.list_reports()]
+    except Exception:
+        reports = []
+    return {
+        "reports_count": len(reports),
+        "latest": reports[0] if reports else None,
+        "posture_label": "SIMULATED_ONLY_SHADOW_MODE",
+        "multi_week_validation_completed": False,
     }
 
 

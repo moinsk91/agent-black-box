@@ -1032,3 +1032,27 @@ def execute_defense_shadow_reports(out: OutputContext, client: AbbxClient) -> di
         )
     out.stdout_console().print(tbl)
     return payload
+
+
+def execute_defense_v140_panel(
+    out: OutputContext,
+    payload: dict[str, Any],
+    *,
+    title: str,
+) -> dict[str, Any]:
+    if out.output_format == OutputFormat.JSON:
+        out.emit_json(payload)
+        return payload
+    if out.output_format == OutputFormat.JSONL:
+        items = payload.get("items")
+        out.emit_jsonl(list(items) if isinstance(items, list) else [payload])
+        return payload
+    if out.output_format == OutputFormat.CSV:
+        items = payload.get("items")
+        rows = list(items) if isinstance(items, list) and items else [payload]
+        keys = sorted({k for r in rows if isinstance(r, dict) for k in r.keys()})
+        out.emit_csv(rows, keys)
+        return payload
+    lines = [f"{k}: {safe_rich_cell(v)}" for k, v in payload.items()]
+    out.stdout_console().print(Panel("\n".join(lines), title=title))
+    return payload

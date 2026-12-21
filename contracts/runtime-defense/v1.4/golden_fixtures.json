@@ -1,0 +1,14 @@
+{
+  "contract_version": "1.4",
+  "unicode_and_numeric_fixture": {
+    "contract_version": "1.4",
+    "tenant_id": "tenant_alpha",
+    "principal_id": "user:ops_caf\u00e9_\u65e5\u672c",
+    "role": "CONTAINMENT_OPERATOR",
+    "authenticated_via": "trusted_idp",
+    "zero_boundary": 0,
+    "max_safe_int": 9007199254740991
+  },
+  "expected_canonical_json": "{\"authenticated_via\":\"trusted_idp\",\"contract_version\":\"1.4\",\"max_safe_int\":9007199254740991,\"principal_id\":\"user:ops_caf\u00e9_\u65e5\u672c\",\"role\":\"CONTAINMENT_OPERATOR\",\"tenant_id\":\"tenant_alpha\",\"zero_boundary\":0}",
+  "expected_sha256": "87b7be0ef98c4f973d98687f83f039c23f609d58f4f85a6f5ef8608a7e5c5eb9"
+}

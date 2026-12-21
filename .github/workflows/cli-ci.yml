@@ -7,6 +7,7 @@ on:
       - feature/v1.1.0-integration
       - feature/v1.2.0-runtime-defense
       - feature/v1.3.0-generic-runtime-defense
+      - feature/v1.4.0-distributed-runtime-defense
       - main
   pull_request:
     paths:
@@ -86,7 +87,7 @@ jobs:
           "$ABBX" --format json version
           "$VP" -m abbx_cli --help
           "$VP" -m abbx_cli version
-          "$VP" -c "import importlib.metadata as m; meta = m.metadata('abbx-cli'); assert meta['Name'] == 'abbx-cli'; assert meta['Version'] == '0.4.0'"
+          "$VP" -c "import importlib.metadata as m; meta = m.metadata('abbx-cli'); assert meta['Name'] == 'abbx-cli'; assert meta['Version'] == '0.5.0'"
 
       - name: Validate clean sdist installation
         shell: bash

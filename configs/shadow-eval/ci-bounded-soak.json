@@ -1,0 +1,9 @@
+{
+  "schedule_name": "v140-bounded-15m-ci-shadow-soak",
+  "configured_duration_seconds": 900.0,
+  "tick_interval_seconds": 5.0,
+  "batch_size_per_tick": 18,
+  "checkpoint_every_ticks": 12,
+  "description": "Bounded 15-minute synthetic shadow soak on disposable CI runner (simulated_only=True, enforced=False; does not constitute multi-week real-workload validation).",
+  "optional_long_run_template": false
+}

@@ -50,6 +50,17 @@ export default function SyntheticApprovalConsole({
   }, []);
 
   const pendingApprovals = approvals.filter((a) => a.status === "PENDING");
+  const v140PostureLegend = [
+    "Simulated",
+    "Synthetic Enforcement",
+    "Mock Provider Acknowledgment",
+    "Confirmed Disposable Container Isolation",
+    "Confirmed Disposable Network Isolation",
+    "Partial Containment",
+    "Advisory Only",
+    "Outcome Unknown",
+  ];
+  void v140PostureLegend;
   const historicalApprovals = approvals.filter((a) => a.status !== "PENDING");
   const activeApproval =
     pendingApprovals.find((a) => a.approval_id === selectedApprovalId) ??
