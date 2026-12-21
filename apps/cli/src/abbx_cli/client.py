@@ -486,6 +486,102 @@ class AbbxClient:
         encoded = urllib.parse.quote(cid, safe="")
         return self._get_json(f"{self._config.base_url}/operator/v1/containment/{encoded}")
 
+    def supports_v130_gateway_api(self) -> bool:
+        caps = self.discover_capabilities()
+        if caps is None:
+            return False
+        endpoints = caps.get("supported_endpoints")
+        return isinstance(endpoints, list) and "/operator/v1/defense/gateway/health" in endpoints
+
+    def require_v130_gateway_api(self, feature_name: str) -> dict[str, Any]:
+        caps = self.require_operator_api(feature_name)
+        if not self.supports_v130_gateway_api():
+            raise AbbxError(
+                code="v130_gateway_api_unsupported",
+                message=(
+                    f"{feature_name} requires Agent Black Box v1.3.0 Generic MCP Runtime Defense "
+                    "Operator API endpoints, which are not available on the connected gateway."
+                ),
+                exit_code=EXIT_CAPABILITY_UNSUPPORTED,
+                hint="Upgrade the Agent Black Box API gateway to v1.3.0.",
+            )
+        return caps
+
+    def list_mcp_servers(self) -> dict[str, Any]:
+        self.require_v130_gateway_api("abbx defense servers")
+        return self._get_json(f"{self._config.base_url}/operator/v1/defense/mcp-servers")
+
+    def list_mcp_tools(self, *, server_id: str | None = None) -> dict[str, Any]:
+        self.require_v130_gateway_api("abbx defense tools")
+        params: dict[str, Any] = {}
+        if server_id:
+            params["server_id"] = validate_identifier(server_id, field_name="server_id")
+        return self._get_json(f"{self._config.base_url}/operator/v1/defense/mcp-tools", params=params)
+
+    def get_gateway_and_sdk_status(self) -> dict[str, Any]:
+        self.require_v130_gateway_api("abbx defense gateway")
+        gw = self._get_json(f"{self._config.base_url}/operator/v1/defense/gateway/health")
+        sdks = self._get_json(f"{self._config.base_url}/operator/v1/defense/sdk-status")
+        return {"gateway": gw, "sdks": sdks}
+
+    def list_execution_journal(
+        self,
+        *,
+        state: str | None = None,
+        run_id: str | None = None,
+        cursor: str | None = None,
+        all_pages: bool = False,
+        limit: int = 50,
+    ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        self.require_v130_gateway_api("abbx defense journal")
+        params: dict[str, Any] = {}
+        if state:
+            params["state"] = state.strip().upper()
+        if run_id:
+            params["run_id"] = validate_identifier(run_id, field_name="run_id")
+        return self._operator_paginated_get(
+            "/operator/v1/defense/journal",
+            params=params,
+            limit=limit,
+            cursor=cursor,
+            all_pages=all_pages,
+        )
+
+    def list_unknown_execution_outcomes(
+        self,
+        *,
+        run_id: str | None = None,
+        limit: int = 50,
+    ) -> dict[str, Any]:
+        self.require_v130_gateway_api("abbx defense unknown-outcomes")
+        params: dict[str, Any] = {"limit": max(1, min(200, limit))}
+        if run_id:
+            params["run_id"] = validate_identifier(run_id, field_name="run_id")
+        return self._get_json(
+            f"{self._config.base_url}/operator/v1/defense/journal/unknown-outcomes",
+            params=params,
+        )
+
+    def get_defense_adapters_status(self, *, run_id: str | None = None) -> dict[str, Any]:
+        self.require_v130_gateway_api("abbx defense adapters")
+        idp = self._get_json(f"{self._config.base_url}/operator/v1/defense/identity-providers")
+        params: dict[str, Any] = {}
+        if run_id:
+            params["run_id"] = validate_identifier(run_id, field_name="run_id")
+        cnt = self._get_json(
+            f"{self._config.base_url}/operator/v1/defense/containment-adapters",
+            params=params,
+        )
+        return {"identity": idp, "containment_adapters": cnt}
+
+    def get_defense_pool_metrics(self) -> dict[str, Any]:
+        self.require_v130_gateway_api("abbx defense pool")
+        return self._get_json(f"{self._config.base_url}/operator/v1/defense/pool-metrics")
+
+    def list_shadow_evaluations(self) -> dict[str, Any]:
+        self.require_v130_gateway_api("abbx defense shadow-reports")
+        return self._get_json(f"{self._config.base_url}/operator/v1/defense/shadow-evaluations")
+
     def _operator_paginated_get(
         self,
         path: str,

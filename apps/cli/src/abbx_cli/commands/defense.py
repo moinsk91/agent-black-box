@@ -695,3 +695,340 @@ def execute_containment_inspect(
     ]
     out.stdout_console().print(Panel("\n".join(lines), title=f"Containment Record {safe_rich_cell(containment_id)}"))
     return payload
+
+
+# --- Batch 20 (v0.4.0): Generic MCP Gateway, Journal, Adapters, Pool & Shadow Evaluation Commands ---
+
+
+def execute_defense_servers(out: OutputContext, client: AbbxClient) -> dict[str, Any]:
+    payload = client.list_mcp_servers()
+    items = list(payload.get("items") or [])
+    if out.output_format == OutputFormat.JSON:
+        out.emit_json(payload)
+        return payload
+    if out.output_format == OutputFormat.JSONL:
+        out.emit_jsonl(items)
+        return payload
+    if out.output_format == OutputFormat.CSV:
+        out.emit_csv(items, ["server_id", "display_name", "transport", "protocol_version", "status", "registered_by"])
+        return payload
+
+    tbl = Table(title=f"Registered Cooperative MCP Servers ({len(items)})")
+    tbl.add_column("Server ID")
+    tbl.add_column("Display Name")
+    tbl.add_column("Transport")
+    tbl.add_column("Protocol")
+    tbl.add_column("Status")
+    tbl.add_column("Trust Provenance")
+    for s in items:
+        tbl.add_row(
+            safe_rich_cell(s.get("server_id")),
+            safe_rich_cell(s.get("display_name")),
+            safe_rich_cell(s.get("transport")),
+            safe_rich_cell(s.get("protocol_version")),
+            safe_rich_cell(s.get("status")),
+            safe_rich_cell(s.get("trust_provenance")),
+        )
+    out.stdout_console().print(tbl)
+    return payload
+
+
+def execute_defense_tools(
+    out: OutputContext,
+    client: AbbxClient,
+    *,
+    server_id: str | None = None,
+) -> dict[str, Any]:
+    payload = client.list_mcp_tools(server_id=server_id)
+    items = list(payload.get("items") or [])
+    if out.output_format == OutputFormat.JSON:
+        out.emit_json(payload)
+        return payload
+    if out.output_format == OutputFormat.JSONL:
+        out.emit_jsonl(items)
+        return payload
+    if out.output_format == OutputFormat.CSV:
+        out.emit_csv(
+            items,
+            ["server_id", "tool_id", "operation", "resource_scope", "classification", "policy_id", "status"],
+        )
+        return payload
+
+    tbl = Table(title=f"Registered MCP Tools & Policy Bindings ({len(items)})")
+    tbl.add_column("Server / Tool")
+    tbl.add_column("Classification")
+    tbl.add_column("Operation / Scope")
+    tbl.add_column("Policy ID")
+    tbl.add_column("Schema SHA-256")
+    tbl.add_column("Status")
+    for t in items:
+        sha = str(t.get("schema_sha256") or "")
+        short_sha = f"{sha[:14]}..." if len(sha) > 14 else sha
+        tbl.add_row(
+            f"{safe_rich_cell(t.get('server_id'))}:{safe_rich_cell(t.get('tool_id'))}",
+            safe_rich_cell(t.get("classification")),
+            f"{safe_rich_cell(t.get('operation'))} ({safe_rich_cell(t.get('resource_scope'))})",
+            safe_rich_cell(t.get("policy_id")),
+            safe_rich_cell(short_sha),
+            safe_rich_cell(t.get("status")),
+        )
+    out.stdout_console().print(tbl)
+    return payload
+
+
+def execute_defense_gateway(out: OutputContext, client: AbbxClient) -> dict[str, Any]:
+    payload = client.get_gateway_and_sdk_status()
+    if out.output_format == OutputFormat.JSON:
+        out.emit_json(payload)
+        return payload
+    if out.output_format == OutputFormat.JSONL:
+        out.emit_jsonl([payload])
+        return payload
+    gw = dict(payload.get("gateway") or {})
+    sdks = dict(payload.get("sdks") or {})
+    if out.output_format == OutputFormat.CSV:
+        out.emit_csv([gw], ["gateway_component", "version", "status", "operating_mode", "default_mode"])
+        return payload
+
+    protos = ", ".join(gw.get("supported_mcp_protocol_versions") or [])
+    trans = ", ".join(gw.get("supported_transports") or [])
+    sdk_names = ", ".join(
+        f"{s.get('package')}@{s.get('version')}" for s in (sdks.get("sdks") or []) if isinstance(s, dict)
+    )
+    gw_comp = f"{safe_rich_cell(gw.get('gateway_component'))} (v{safe_rich_cell(gw.get('version'))})"
+    srv_tools = (
+        f"{safe_rich_cell(gw.get('registered_servers_count'))} / "
+        f"{safe_rich_cell(gw.get('registered_tools_count'))}"
+    )
+    lines = [
+        f"Gateway Component:        {gw_comp}",
+        f"Status / Mode:            {safe_rich_cell(gw.get('status'))} / {safe_rich_cell(gw.get('operating_mode'))}",
+        f"Production Enforcement:   {'ENABLED' if gw.get('production_enforcement_enabled') else 'DISABLED (LOCKED)'}",
+        f"Supported MCP Protocols:  {safe_rich_cell(protos)}",
+        f"Supported Transports:     {safe_rich_cell(trans)}",
+        f"Registered Servers/Tools: {srv_tools}",
+        f"Contract Version & SDKs:  v{safe_rich_cell(sdks.get('contract_version'))} ({safe_rich_cell(sdk_names)})",
+    ]
+    out.stdout_console().print(Panel("\n".join(lines), title="Generic MCP Security Gateway & SDK Status"))
+    return payload
+
+
+def execute_defense_journal(
+    out: OutputContext,
+    client: AbbxClient,
+    *,
+    state: str | None = None,
+    run_id: str | None = None,
+    cursor: str | None = None,
+    all_pages: bool = False,
+    limit: int = 50,
+) -> dict[str, Any]:
+    items, page = client.list_execution_journal(
+        state=state,
+        run_id=run_id,
+        cursor=cursor,
+        all_pages=all_pages,
+        limit=limit,
+    )
+    envelope = {"items": items, "page": page}
+    if out.output_format == OutputFormat.JSON:
+        out.emit_json(envelope)
+        return envelope
+    if out.output_format == OutputFormat.JSONL:
+        out.emit_jsonl(items)
+        return envelope
+    if out.output_format == OutputFormat.CSV:
+        out.emit_csv(
+            items,
+            ["journal_id", "action_id", "run_id", "tool_id", "resource_id", "state", "auto_retry_permitted"],
+        )
+        return envelope
+
+    tbl = Table(title=f"Crash-Consistent Execution Journal ({len(items)} returned)")
+    tbl.add_column("Journal ID")
+    tbl.add_column("State")
+    tbl.add_column("Tool / Resource")
+    tbl.add_column("Run / Agent")
+    tbl.add_column("Auto-Retry")
+    tbl.add_column("Outcome Summary")
+    for j in items:
+        tbl.add_row(
+            safe_rich_cell(j.get("journal_id")),
+            safe_rich_cell(j.get("state")),
+            f"{safe_rich_cell(j.get('tool_id'))} ({safe_rich_cell(j.get('resource_id'))})",
+            f"{safe_rich_cell(j.get('run_id'))} / {safe_rich_cell(j.get('agent_instance_id'))}",
+            "PERMITTED" if j.get("auto_retry_permitted") else "FORBIDDEN",
+            safe_rich_cell(j.get("outcome_summary")),
+        )
+    out.stdout_console().print(tbl)
+    return envelope
+
+
+def execute_defense_unknown_outcomes(
+    out: OutputContext,
+    client: AbbxClient,
+    *,
+    run_id: str | None = None,
+    limit: int = 50,
+) -> dict[str, Any]:
+    payload = client.list_unknown_execution_outcomes(run_id=run_id, limit=limit)
+    items = list(payload.get("items") or [])
+    if out.output_format == OutputFormat.JSON:
+        out.emit_json(payload)
+        return payload
+    if out.output_format == OutputFormat.JSONL:
+        out.emit_jsonl(items)
+        return payload
+    if out.output_format == OutputFormat.CSV:
+        out.emit_csv(items, ["journal_id", "action_id", "run_id", "tool_id", "resource_id", "outcome_summary"])
+        return payload
+
+    tbl = Table(title=f"Ambiguous Execution Outcomes (OUTCOME_UNKNOWN: {len(items)})")
+    tbl.add_column("Journal ID")
+    tbl.add_column("Action ID")
+    tbl.add_column("Tool / Resource")
+    tbl.add_column("Reconciliation Status")
+    tbl.add_column("Outcome Summary")
+    for j in items:
+        tbl.add_row(
+            safe_rich_cell(j.get("journal_id")),
+            safe_rich_cell(j.get("action_id")),
+            f"{safe_rich_cell(j.get('tool_id'))} ({safe_rich_cell(j.get('resource_id'))})",
+            safe_rich_cell(j.get("reconciliation_status")),
+            safe_rich_cell(j.get("outcome_summary")),
+        )
+    con = out.stdout_console()
+    con.print(tbl)
+    if payload.get("operator_guidance"):
+        con.print(f"  * {safe_rich_cell(payload['operator_guidance'])}")
+    return payload
+
+
+def execute_defense_adapters(
+    out: OutputContext,
+    client: AbbxClient,
+    *,
+    run_id: str | None = None,
+) -> dict[str, Any]:
+    payload = client.get_defense_adapters_status(run_id=run_id)
+    if out.output_format == OutputFormat.JSON:
+        out.emit_json(payload)
+        return payload
+    if out.output_format == OutputFormat.JSONL:
+        out.emit_jsonl([payload])
+        return payload
+    idp = dict((payload.get("identity") or {}).get("agent_identity_provider") or {})
+    oidc = dict((payload.get("identity") or {}).get("oidc_human_approval_authentication") or {})
+    cnt = dict(payload.get("containment_adapters") or {})
+    rev = dict(cnt.get("identity_revocation_adapter") or {})
+    iso = dict(cnt.get("runtime_isolation_adapter") or {})
+    inv = dict(cnt.get("multi_agent_inventory") or {})
+    if out.output_format == OutputFormat.CSV:
+        out.emit_csv([iso], ["adapter_id", "isolation_boundary", "registered_workers_count", "isolation_records_count"])
+        return payload
+
+    confirmed_cnt = len(inv.get("confirmed_cooperative_contained_agents") or {})
+    advisory_cnt = len(inv.get("advisory_recommended_agents_not_contained") or [])
+    idp_str = f"{safe_rich_cell(idp.get('provider_id'))} (prod={idp.get('production_idp_connected')})"
+    oidc_str = (
+        f"{safe_rich_cell(oidc.get('algorithm'))} role={safe_rich_cell(oidc.get('required_role'))} "
+        f"(prod={oidc.get('production_approval_enabled')})"
+    )
+    rev_str = (
+        f"{safe_rich_cell(rev.get('provider_id'))} "
+        f"(suspended={rev.get('suspended_credentials_count')}, sessions={rev.get('invalidated_sessions_count')})"
+    )
+    iso_str = f"{safe_rich_cell(iso.get('adapter_id'))} [{safe_rich_cell(iso.get('isolation_boundary'))}]"
+    lines = [
+        f"Agent Identity Provider:       {idp_str}",
+        f"OIDC Human Approval Auth:      {oidc_str}",
+        f"Identity Revocation Adapter:   {rev_str}",
+        f"Runtime Isolation Adapter:     {iso_str}",
+        f"Confirmed Contained Agents:    {confirmed_cnt} (cooperative application-layer)",
+        f"Advisory-Only (Not Contained): {advisory_cnt}",
+    ]
+    out.stdout_console().print(Panel("\n".join(lines), title="Identity, OIDC & Cooperative Containment Adapters"))
+    return payload
+
+
+def execute_defense_pool(out: OutputContext, client: AbbxClient) -> dict[str, Any]:
+    payload = client.get_defense_pool_metrics()
+    if out.output_format == OutputFormat.JSON:
+        out.emit_json(payload)
+        return payload
+    if out.output_format == OutputFormat.JSONL:
+        out.emit_jsonl([payload])
+        return payload
+    pool = dict(payload.get("pool") or {})
+    cache = dict(payload.get("coherent_cache") or {})
+    if out.output_format == OutputFormat.CSV:
+        out.emit_csv([pool], ["backend_driver", "open_connections", "in_use_connections", "total_acquisitions"])
+        return payload
+
+    acq_lat = dict(pool.get("acquire_latency_ms") or {})
+    drv_str = f"{safe_rich_cell(payload.get('pooled_mode'))} / {safe_rich_cell(pool.get('backend_driver'))}"
+    conns_str = (
+        f"{safe_rich_cell(pool.get('open_connections'))} / "
+        f"{safe_rich_cell(pool.get('in_use_connections'))} / "
+        f"{safe_rich_cell(pool.get('peak_in_use_connections'))}"
+    )
+    acq_str = f"{safe_rich_cell(pool.get('total_acquisitions'))} (p95={safe_rich_cell(acq_lat.get('p95_ms'))} ms)"
+    err_str = f"{safe_rich_cell(pool.get('pool_exhaustion_events'))} / {safe_rich_cell(pool.get('rollbacks_on_error'))}"
+    cache_str = (
+        f"gen={safe_rich_cell(cache.get('generation'))} "
+        f"hits={safe_rich_cell(cache.get('hits'))} ratio={safe_rich_cell(cache.get('hit_ratio'))}"
+    )
+    lines = [
+        f"Pooled Mode / Driver:      {drv_str}",
+        f"Bounds (min / max):        {safe_rich_cell(pool.get('min_size'))} / {safe_rich_cell(pool.get('max_size'))}",
+        f"Open / In-Use / Peak:      {conns_str}",
+        f"Total Acquisitions:        {acq_str}",
+        f"Exhaustions / Rollbacks:   {err_str}",
+        f"Coherent Cache Gen / Hits: {cache_str}",
+    ]
+    out.stdout_console().print(Panel("\n".join(lines), title="PostgreSQL Connection Pool & Cache Metrics"))
+    return payload
+
+
+def execute_defense_shadow_reports(out: OutputContext, client: AbbxClient) -> dict[str, Any]:
+    payload = client.list_shadow_evaluations()
+    items = list(payload.get("items") or [])
+    if out.output_format == OutputFormat.JSON:
+        out.emit_json(payload)
+        return payload
+    if out.output_format == OutputFormat.JSONL:
+        out.emit_jsonl(items)
+        return payload
+    if out.output_format == OutputFormat.CSV:
+        out.emit_csv(
+            items,
+            [
+                "eval_run_id",
+                "schedule_name",
+                "status",
+                "actual_elapsed_seconds",
+                "total_evaluated",
+                "false_positives",
+                "false_negatives",
+            ],
+        )
+        return payload
+
+    tbl = Table(title=f"Shadow Evaluation Harness Reports ({len(items)})")
+    tbl.add_column("Eval Run ID")
+    tbl.add_column("Schedule")
+    tbl.add_column("Status")
+    tbl.add_column("Actual Elapsed (s)")
+    tbl.add_column("Evaluated")
+    tbl.add_column("FP / FN")
+    for r in items:
+        tbl.add_row(
+            safe_rich_cell(r.get("eval_run_id")),
+            safe_rich_cell(r.get("schedule_name")),
+            safe_rich_cell(r.get("status")),
+            safe_rich_cell(r.get("actual_elapsed_seconds")),
+            safe_rich_cell(r.get("total_evaluated")),
+            f"{safe_rich_cell(r.get('false_positives'))} / {safe_rich_cell(r.get('false_negatives'))}",
+        )
+    out.stdout_console().print(tbl)
+    return payload

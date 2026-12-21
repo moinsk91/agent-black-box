@@ -561,6 +561,34 @@ def test_dashboard_v120_runtime_defense_section_separates_shadow_and_synthetic_b
     assert "dec_demo_shadow_block_7281" in demo
 
 
+def test_dashboard_v130_approval_console_and_7_posture_distinctions():
+    client = (ROOT / "components" / "DashboardClient.tsx").read_text(encoding="utf-8")
+    console = (ROOT / "components" / "SyntheticApprovalConsole.tsx").read_text(encoding="utf-8")
+    route = (ROOT / "app" / "api" / "defense" / "approvals" / "route.ts").read_text(encoding="utf-8")
+    types = (ROOT / "lib" / "types.ts").read_text(encoding="utf-8")
+
+    # 7 required posture distinctions (Batch 20)
+    assert "OBSERVE (Flight Recorder Only)" in client
+    assert "SIMULATION ONLY (enforced=false)" in client
+    assert "SYNTHETIC APPROVAL (Held Pending OIDC Approver)" in client
+    assert "SYNTHETIC ENFORCED (TEST ENV)" in client
+    assert "Confirmed Cooperative Containment" in client
+    assert "Advisory Containment Recommendations — NOT Contained" in client
+    assert "ADVISORY ONLY — NOT EXECUTED" in client
+    assert "Unknown Execution Outcomes — Operator Review Required" in client
+    assert "RuntimeDefenseUnknownOutcomeItem" in types
+
+    # Isolated Synthetic Approval Console & CSRF / Production-Lock Safeguards (Batch 12)
+    assert "SyntheticApprovalConsole" in client
+    assert "X-ABBX-CSRF-Token" in console
+    assert "PRODUCTION LOCKED (READ-ONLY)" in console
+    assert "approval_controls_disabled_in_production" in route
+    assert "operator_token_forbidden_for_approval_mutations" in route
+    assert "csrf_token_validation_failed" in route
+    assert "httpOnly: true" in route
+    assert 'sameSite: "strict"' in route
+
+
 
 
 

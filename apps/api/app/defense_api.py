@@ -41,7 +41,18 @@ from packages.runtime_defense import (
 )
 from packages.runtime_security import is_production
 
-from .dependencies import get_defense_coordinator, get_event_store
+from .dependencies import (
+    get_agent_identity_provider,
+    get_defense_coordinator,
+    get_event_store,
+    get_execution_journal,
+    get_identity_revocation_adapter,
+    get_mcp_tool_registry,
+    get_multi_agent_containment_coordinator,
+    get_oidc_approver_verifier,
+    get_runtime_isolation_adapter,
+    get_shadow_evaluation_harness,
+)
 from .event_store import EventStore
 from .operator_api import (
     DEFAULT_PAGE_LIMIT,
@@ -153,7 +164,7 @@ def get_operator_defense_status(
         "brand": "ABBX AI",
         "product": "Agent Black Box",
         "component": "ABBX Runtime Defense Engine",
-        "version": "1.2.0",
+        "version": "1.3.0",
         "operating_mode": summary["operating_mode"],
         "default_mode": "OBSERVE",
         "production_enforcement_enabled": False,
@@ -543,6 +554,221 @@ def get_operator_containment(
     }
 
 
+# --- Batch 20 (v1.3.0): 10 New Read-Only Operator API Endpoints ---
+
+
+@operator_defense_router.get("/defense/mcp-servers")
+def list_operator_mcp_servers(
+    _principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+    registry: Any = Depends(get_mcp_tool_registry),
+) -> dict[str, Any]:
+    servers = [s.model_dump(mode="json") for s in registry.list_servers()]
+    return {"items": servers, "count": len(servers)}
+
+
+@operator_defense_router.get("/defense/mcp-tools")
+def list_operator_mcp_tools(
+    server_id: str | None = None,
+    _principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+    registry: Any = Depends(get_mcp_tool_registry),
+) -> dict[str, Any]:
+    validated_srv = validate_optional_identifier(server_id, "server_id")
+    tools = [t.model_dump(mode="json") for t in registry.list_tools(server_id=validated_srv)]
+    return {"items": tools, "count": len(tools)}
+
+
+@operator_defense_router.get("/defense/gateway/health")
+def get_operator_gateway_health(
+    _principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+    coordinator: RuntimeDefenseCoordinator = Depends(get_defense_coordinator),
+    registry: Any = Depends(get_mcp_tool_registry),
+) -> dict[str, Any]:
+    return {
+        "gateway_component": "services/mcp-security-gateway",
+        "version": "1.3.0",
+        "status": "ok",
+        "default_mode": "OBSERVE",
+        "operating_mode": coordinator.mode.value,
+        "production_enforcement_enabled": False,
+        "synthetic_active_enforcement_enabled": coordinator.synthetic_active_enforcement_enabled,
+        "supported_mcp_protocol_versions": ["2025-03-26", "2024-11-05"],
+        "supported_transports": ["stdio", "streamable_http"],
+        "registered_servers_count": len(registry.list_servers()),
+        "registered_tools_count": len(registry.list_tools()),
+    }
+
+
+@operator_defense_router.get("/defense/sdk-status")
+def get_operator_sdk_status(
+    _principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+) -> dict[str, Any]:
+    return {
+        "contract_version": "1.3",
+        "canonical_fingerprint_algorithm": "sha256_lexicographical_utf8_json",
+        "sdks": [
+            {
+                "language": "python",
+                "package": "abbx-runtime-defense",
+                "version": "0.1.0",
+                "published_to_pypi": False,
+                "transports": ["streamable_http", "in_process"],
+                "capabilities": ["sync_client", "async_client", "mcp_tool_decorator", "lease_consumption", "journal_outcomes"],
+            },
+            {
+                "language": "typescript",
+                "package": "@abbxai/runtime-defense",
+                "version": "0.1.0",
+                "published_to_npm": False,
+                "transports": ["streamable_http"],
+                "capabilities": ["node_fetch_client", "abort_signal_timeouts", "mcp_tool_wrapper", "lease_consumption", "journal_outcomes"],
+            },
+        ],
+    }
+
+
+@operator_defense_router.get("/defense/journal")
+def list_operator_execution_journal(
+    state: str | None = None,
+    run_id: str | None = None,
+    cursor: str | None = None,
+    limit: int = Query(default=DEFAULT_PAGE_LIMIT),
+    _principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+    journal: Any = Depends(get_execution_journal),
+) -> dict[str, Any]:
+    validated_limit = validate_page_limit(limit)
+    validated_run = validate_optional_identifier(run_id, "run_id")
+    allowed_states = {
+        "RECEIVED",
+        "AUTHORIZED",
+        "AWAITING_APPROVAL",
+        "EXECUTION_RESERVED",
+        "EXECUTION_STARTED",
+        "EXECUTION_CONFIRMED",
+        "EXECUTION_FAILED",
+        "OUTCOME_UNKNOWN",
+        "DENIED",
+    }
+    if state is not None and state.strip().upper() not in allowed_states:
+        raise OperatorAPIError(
+            status_code=400,
+            code="invalid_journal_state",
+            message=f"Unsupported journal state filter: {state!r}.",
+        )
+    entries = journal.list_entries(
+        state=state.strip().upper() if state else None,
+        run_id=validated_run,
+        limit=2000,
+    )
+    serialized = [_redact_dict(e.model_dump(mode="json")) for e in entries]
+    page_items, next_cursor = _paginate_records(
+        serialized,
+        ts_field="updated_at_utc",
+        id_field="journal_id",
+        cursor=cursor,
+        limit=validated_limit,
+    )
+    return {
+        "items": page_items,
+        "page": _page_envelope(
+            limit=validated_limit,
+            returned=len(page_items),
+            next_cursor=next_cursor,
+        ),
+    }
+
+
+@operator_defense_router.get("/defense/journal/unknown-outcomes")
+def list_operator_unknown_execution_outcomes(
+    run_id: str | None = None,
+    limit: int = Query(default=DEFAULT_PAGE_LIMIT),
+    _principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+    journal: Any = Depends(get_execution_journal),
+) -> dict[str, Any]:
+    validated_limit = validate_page_limit(limit)
+    validated_run = validate_optional_identifier(run_id, "run_id")
+    entries = journal.list_unknown_outcomes(run_id=validated_run, limit=validated_limit)
+    return {
+        "items": [_redact_dict(e.model_dump(mode="json")) for e in entries],
+        "count": len(entries),
+        "auto_retry_destructive_operations": False,
+        "operator_guidance": (
+            "OUTCOME_UNKNOWN records indicate an ambiguous interruption after execution lease consumption. "
+            "Non-idempotent or destructive operations are never automatically retried; inspect downstream state before reconciling."
+        ),
+    }
+
+
+@operator_defense_router.get("/defense/identity-providers")
+def get_operator_identity_providers_status(
+    _principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+    agent_idp: Any = Depends(get_agent_identity_provider),
+) -> dict[str, Any]:
+    return {
+        "agent_identity_provider": agent_idp.get_status_summary(),
+        "oidc_human_approval_authentication": {
+            "algorithm": "RS256",
+            "allowed_issuers": ["https://oidc.synthetic.abbx.local"],
+            "expected_audience": "abbx-human-approval-console",
+            "required_role": "abbx:human_approver",
+            "jti_replay_protection": True,
+            "action_fingerprint_binding": True,
+            "production_approval_enabled": False,
+            "optional_future_cloudflare_access_mapping": "documented_only_not_active",
+        },
+    }
+
+
+@operator_defense_router.get("/defense/containment-adapters")
+def get_operator_containment_adapters_status(
+    run_id: str | None = None,
+    _principal: OperatorPrincipal = Depends(require_operator_scope("containment:read")),
+    id_adapter: Any = Depends(get_identity_revocation_adapter),
+    iso_adapter: Any = Depends(get_runtime_isolation_adapter),
+    multi_coord: Any = Depends(get_multi_agent_containment_coordinator),
+) -> dict[str, Any]:
+    validated_run = validate_optional_identifier(run_id, "run_id")
+    return {
+        "identity_revocation_adapter": id_adapter.get_status_summary(),
+        "runtime_isolation_adapter": iso_adapter.get_status_summary(),
+        "multi_agent_inventory": multi_coord.get_affected_agent_inventory(run_id=validated_run),
+        "disclosures": [
+            "Advisory containment recommendations are never counted or displayed as completed containment.",
+            "Cooperative runtime isolation operates strictly at the application worker/gateway boundary (not OS process or network firewall isolation).",
+        ],
+    }
+
+
+@operator_defense_router.get("/defense/pool-metrics")
+def get_operator_pool_metrics(
+    _principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+    coordinator: RuntimeDefenseCoordinator = Depends(get_defense_coordinator),
+) -> dict[str, Any]:
+    getter = getattr(coordinator.store, "get_pool_and_cache_metrics", None)
+    if callable(getter):
+        return dict(getter())
+    return {
+        "pooled_mode": False,
+        "pool": {"backend_driver": coordinator.store.__class__.__name__, "is_closed": False},
+        "coherent_cache": {"generation": 1, "hits": 0, "misses": 0},
+    }
+
+
+@operator_defense_router.get("/defense/shadow-evaluations")
+def list_operator_shadow_evaluations(
+    _principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+    harness: Any = Depends(get_shadow_evaluation_harness),
+) -> dict[str, Any]:
+    try:
+        reports = [r.model_dump(mode="json") for r in harness.list_reports()]
+    except Exception:
+        reports = []
+    return {
+        "items": reports,
+        "count": len(reports),
+        "optional_schedules_available": ["smoke", "14-day-optional", "30-day-optional"],
+    }
+
+
 # ============================================================================
 # 2. INTERNAL PDP & DASHBOARD SUMMARY ROUTER (/v1/defense/*)
 # ============================================================================
@@ -635,16 +861,37 @@ def internal_record_decision_outcome(
 def internal_dashboard_summary(
     run_id: str | None = None,
     coordinator: RuntimeDefenseCoordinator = Depends(get_defense_coordinator),
+    journal: Any = Depends(get_execution_journal),
+    registry: Any = Depends(get_mcp_tool_registry),
+    id_adapter: Any = Depends(get_identity_revocation_adapter),
+    iso_adapter: Any = Depends(get_runtime_isolation_adapter),
 ) -> dict[str, Any]:
     metrics = coordinator.compute_metrics_summary()
     decisions = coordinator.store.list_decisions(run_id=run_id, limit=50)
     approvals = coordinator.store.list_approval_requests(run_id=run_id, limit=25)
     containments = coordinator.store.list_containment_actions(run_id=run_id, limit=25)
+    try:
+        unknown_outcomes = [_redact_dict(u.model_dump(mode="json")) for u in journal.list_unknown_outcomes(run_id=run_id, limit=25)]
+    except Exception:
+        unknown_outcomes = []
+    try:
+        servers = [s.model_dump(mode="json") for s in registry.list_servers()]
+        tools = [t.model_dump(mode="json") for t in registry.list_tools()]
+    except Exception:
+        servers = []
+        tools = []
     return {
         "metrics": metrics,
         "decisions": [_redact_dict(d.model_dump(mode="json")) for d in decisions],
         "approvals": [_redact_dict(a.model_dump(mode="json")) for a in approvals],
         "containment": [c.model_dump(mode="json") for c in containments],
+        "unknown_outcomes": unknown_outcomes,
+        "registered_servers": servers,
+        "registered_tools": tools,
+        "adapter_status": {
+            "identity_revocation": id_adapter.get_status_summary(),
+            "runtime_isolation": iso_adapter.get_status_summary(),
+        },
     }
 
 
@@ -782,6 +1029,77 @@ def admin_activate_policy(
     except DefenseSecurityError as exc:
         raise HTTPException(status_code=400, detail={"error": exc.code, "message": exc.message}) from exc
     return {"policy_version": rec.model_dump(mode="json")}
+
+
+class OidcAdminApprovalDecisionBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    verdict: str
+    reason: str
+    confirmed_action_fingerprint_sha256: str = Field(min_length=16, max_length=128)
+    explicit_confirmation: bool
+
+
+@admin_defense_router.post("/approvals/{approval_id}/decide-oidc")
+def admin_decide_approval_with_oidc(
+    approval_id: str,
+    body: OidcAdminApprovalDecisionBody,
+    request: Request,
+    coordinator: RuntimeDefenseCoordinator = Depends(get_defense_coordinator),
+    oidc_verifier: Any = Depends(get_oidc_approver_verifier),
+) -> dict[str, Any]:
+    """OIDC RS256 JWKS-authenticated synthetic approval decision endpoint (Batch 11 & Batch 12)."""
+    if is_production():
+        raise HTTPException(status_code=403, detail={"error": "approval_controls_disabled_in_production"})
+    enabled = os.getenv(ENABLE_TEST_ADMIN_ENV, "false").strip().lower() in {"1", "true", "yes", "on"}
+    if not enabled:
+        raise HTTPException(status_code=403, detail={"error": "approval_controls_disabled_outside_test_env"})
+    if request.headers.get(OPERATOR_TOKEN_HEADER):
+        raise HTTPException(status_code=403, detail={"error": "operator_token_forbidden_for_approval_mutations"})
+    if not body.explicit_confirmation:
+        raise HTTPException(status_code=400, detail={"error": "explicit_confirmation_required"})
+
+    auth_hdr = (request.headers.get("Authorization") or "").strip()
+    if not auth_hdr.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail={"error": "missing_oidc_bearer_jwt"})
+    raw_jwt = auth_hdr[len("Bearer "):].strip()
+
+    req = coordinator.store.get_approval_request(approval_id)
+    if req is None:
+        raise HTTPException(status_code=404, detail={"error": "approval_not_found"})
+    if body.confirmed_action_fingerprint_sha256 != req.action_fingerprint_sha256:
+        raise HTTPException(status_code=409, detail={"error": "confirmed_action_fingerprint_mismatch"})
+
+    acting_agents = frozenset(filter(None, [req.requested_by_agent, req.service_identity_id]))
+    try:
+        verified_oidc = oidc_verifier.verify_and_consume_approver_jwt(
+            raw_oidc_jwt=raw_jwt,
+            expected_approval_id=approval_id,
+            expected_action_fingerprint_sha256=req.action_fingerprint_sha256,
+            requesting_agent_identities=acting_agents,
+        )
+        updated = coordinator.decide_approval(
+            approval_id=approval_id,
+            approver=verified_oidc.to_admin_principal(),
+            verdict=body.verdict,
+            reason=f"[OIDC:{verified_oidc.issuer}:{verified_oidc.jti}] {body.reason}",
+        )
+    except (AdminAuthorizationError, DefenseSecurityError) as exc:
+        status_code = 403 if "role" in exc.code or "separation" in exc.code or "forbidden" in exc.code else 401
+        if "replayed" in exc.code or "mismatch" in exc.code or "not_found" in exc.code:
+            status_code = 409
+        raise HTTPException(status_code=status_code, detail={"error": exc.code, "message": exc.message}) from exc
+    except ApprovalTransitionConflictError as exc:
+        raise HTTPException(status_code=409, detail={"error": "approval_transition_conflict", "message": str(exc)}) from exc
+
+    return {
+        "approval": _redact_dict(updated.model_dump(mode="json")),
+        "verified_approver": {
+            "issuer": verified_oidc.issuer,
+            "subject": verified_oidc.subject,
+            "jti": verified_oidc.jti,
+            "roles": list(verified_oidc.roles),
+        },
+    }
 
 
 @admin_defense_router.post("/policies/rollback")

@@ -1,0 +1,9 @@
+{
+  "schedule_name": "v130-optional-30-day-shadow-soak",
+  "configured_duration_seconds": 2592000.0,
+  "tick_interval_seconds": 600.0,
+  "batch_size_per_tick": 24,
+  "checkpoint_every_ticks": 6,
+  "description": "Optional 30-day operator-initiated shadow evaluation template (NOT automatically started or deployed).",
+  "optional_long_run_template": true
+}

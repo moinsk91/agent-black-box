@@ -6,13 +6,8 @@ on:
       - feature/abbx-cli
       - feature/v1.1.0-integration
       - feature/v1.2.0-runtime-defense
+      - feature/v1.3.0-generic-runtime-defense
       - main
-    paths:
-      - "apps/cli/**"
-      - "docs/cli/**"
-      - "scripts/install-cli.sh"
-      - "scripts/uninstall-cli.sh"
-      - ".github/workflows/cli-ci.yml"
   pull_request:
     paths:
       - "apps/cli/**"

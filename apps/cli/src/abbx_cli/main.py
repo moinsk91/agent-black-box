@@ -19,11 +19,19 @@ from abbx_cli.commands.defense import (
     execute_approvals_list,
     execute_containment_inspect,
     execute_containment_list,
+    execute_defense_adapters,
     execute_defense_decisions,
+    execute_defense_gateway,
     execute_defense_inspect,
+    execute_defense_journal,
     execute_defense_metrics,
     execute_defense_policies,
+    execute_defense_pool,
+    execute_defense_servers,
+    execute_defense_shadow_reports,
     execute_defense_status,
+    execute_defense_tools,
+    execute_defense_unknown_outcomes,
     execute_defense_watch,
 )
 from abbx_cli.commands.export import execute_export_incident, execute_export_run
@@ -754,6 +762,135 @@ def cmd_defense_metrics(ctx: typer.Context) -> None:
         client, _cfg, _auth = st.make_client()
         with client:
             execute_defense_metrics(st.out, client)
+
+    _guard(st, _run)
+
+
+@defense_app.command("servers")
+def cmd_defense_servers(ctx: typer.Context) -> None:
+    """List registered cooperative MCP servers in the Runtime Defense registry."""
+    st = _state(ctx)
+
+    def _run() -> None:
+        client, _cfg, _auth = st.make_client()
+        with client:
+            execute_defense_servers(st.out, client)
+
+    _guard(st, _run)
+
+
+@defense_app.command("tools")
+def cmd_defense_tools(
+    ctx: typer.Context,
+    server_id: str | None = typer.Option(None, "--server-id", help="Optional MCP server ID filter."),
+) -> None:
+    """List registered MCP tools, canonical JSON Schema SHA-256 fingerprints, and policy bindings."""
+    st = _state(ctx)
+
+    def _run() -> None:
+        client, _cfg, _auth = st.make_client()
+        with client:
+            execute_defense_tools(st.out, client, server_id=server_id)
+
+    _guard(st, _run)
+
+
+@defense_app.command("gateway")
+def cmd_defense_gateway(ctx: typer.Context) -> None:
+    """Inspect Generic MCP Security Gateway health, supported protocol versions, and SDK status."""
+    st = _state(ctx)
+
+    def _run() -> None:
+        client, _cfg, _auth = st.make_client()
+        with client:
+            execute_defense_gateway(st.out, client)
+
+    _guard(st, _run)
+
+
+@defense_app.command("journal")
+def cmd_defense_journal(
+    ctx: typer.Context,
+    state: str | None = typer.Option(None, "--state", help="Filter by 9-state execution journal status."),
+    run_id: str | None = typer.Option(None, "--run-id", help="Filter journal records by run ID."),
+    cursor: str | None = typer.Option(None, "--cursor", help="Signed pagination cursor."),
+    all_pages: bool = typer.Option(False, "--all-pages", help="Fetch all historical pages."),
+    limit: int = typer.Option(50, "--limit", help="Maximum records to return (1-500)."),
+) -> None:
+    """List crash-consistent 9-state execution journal records."""
+    st = _state(ctx)
+
+    def _run() -> None:
+        client, _cfg, _auth = st.make_client()
+        with client:
+            execute_defense_journal(
+                st.out,
+                client,
+                state=state,
+                run_id=run_id,
+                cursor=cursor,
+                all_pages=all_pages,
+                limit=limit,
+            )
+
+    _guard(st, _run)
+
+
+@defense_app.command("unknown-outcomes")
+def cmd_defense_unknown_outcomes(
+    ctx: typer.Context,
+    run_id: str | None = typer.Option(None, "--run-id", help="Optional run ID filter."),
+    limit: int = typer.Option(50, "--limit", help="Maximum records to return (1-200)."),
+) -> None:
+    """List ambiguous OUTCOME_UNKNOWN execution records requiring operator investigation."""
+    st = _state(ctx)
+
+    def _run() -> None:
+        client, _cfg, _auth = st.make_client()
+        with client:
+            execute_defense_unknown_outcomes(st.out, client, run_id=run_id, limit=limit)
+
+    _guard(st, _run)
+
+
+@defense_app.command("adapters")
+def cmd_defense_adapters(
+    ctx: typer.Context,
+    run_id: str | None = typer.Option(None, "--run-id", help="Optional run ID for containment inventory."),
+) -> None:
+    """Inspect trusted identity, OIDC approval, synthetic revocation, and runtime isolation adapters."""
+    st = _state(ctx)
+
+    def _run() -> None:
+        client, _cfg, _auth = st.make_client()
+        with client:
+            execute_defense_adapters(st.out, client, run_id=run_id)
+
+    _guard(st, _run)
+
+
+@defense_app.command("pool")
+def cmd_defense_pool(ctx: typer.Context) -> None:
+    """Display PostgreSQL connection pool (psycopg_pool) and invalidation-coherent cache telemetry."""
+    st = _state(ctx)
+
+    def _run() -> None:
+        client, _cfg, _auth = st.make_client()
+        with client:
+            execute_defense_pool(st.out, client)
+
+    _guard(st, _run)
+
+
+@defense_app.command("shadow-reports")
+def cmd_defense_shadow_reports(ctx: typer.Context) -> None:
+    """List shadow evaluation harness summary reports and actual elapsed durations."""
+    st = _state(ctx)
+
+    def _run() -> None:
+        client, _cfg, _auth = st.make_client()
+        with client:
+            execute_defense_shadow_reports(st.out, client)
 
     _guard(st, _run)
 

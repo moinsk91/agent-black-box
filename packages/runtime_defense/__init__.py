@@ -81,6 +81,50 @@ from .policy import (
     build_default_shadow_policy_bundle,
     detect_policy_conflicts,
 )
+from .containment_adapters import (
+    DisposableSyntheticAgentWorker,
+    IdentityRevocationAdapter,
+    IdentityRevocationRecord,
+    MockSyntheticIdentityProviderAdapter,
+    MultiAgentContainmentCoordinator,
+    RuntimeIsolationRecord,
+    ScopedContainmentDirective,
+    SyntheticWorkerRuntimeIsolationAdapter,
+)
+from .identity_oidc import (
+    AgentIdentityProvider,
+    MockJwksEndpoint,
+    OidcHumanApproverVerifier,
+    SyntheticRsa2048KeyPair,
+    SyntheticSignedAgentIdentityProvider,
+    VerifiedAgentCallerContext,
+    VerifiedOidcApprover,
+    get_or_create_synthetic_rsa2048_keypair,
+)
+from .journal import (
+    ALLOWED_JOURNAL_TRANSITIONS,
+    ExecutionJournalConflictError,
+    ExecutionJournalManager,
+    ExecutionJournalRecord,
+    ExecutionOutboxRecord,
+    ExecutionState,
+    ReconciliationSummary,
+    build_downstream_idempotency_key,
+)
+from .pool import (
+    DefenseConnectionPool,
+    DefensePoolConfig,
+    InvalidationCoherentCache,
+    PoolExhaustedError,
+)
+from .shadow_harness import (
+    LabeledShadowCase,
+    ShadowCheckpointState,
+    ShadowEvaluationHarness,
+    ShadowEvaluationReport,
+    ShadowScheduleConfig,
+    build_labeled_shadow_batch,
+)
 from .storage import (
     ApprovalTransitionConflictError,
     DefenseStorageError,
@@ -90,6 +134,16 @@ from .storage import (
     PostgresRuntimeDefenseStore,
     RuntimeDefenseStore,
     SqliteDurableRuntimeDefenseStore,
+)
+from .tool_registry import (
+    RegisteredMcpServerRecord,
+    RegisteredMcpToolRecord,
+    ToolInvocationBindingCheck,
+    TrustedMcpToolRegistry,
+    canonicalize_json_value,
+    compute_canonical_schema_sha256,
+    sanitize_untrusted_tool_metadata,
+    validate_arguments_against_schema,
 )
 
 __all__ = [

@@ -23,6 +23,7 @@ def test_migration_files_are_ordered_and_versioned():
         "002_accounting_backend.sql",
         "003_edge_rate_limit_buckets.sql",
         "004_runtime_defense.sql",
+        "005_runtime_defense_v130.sql",
     ]
 
 

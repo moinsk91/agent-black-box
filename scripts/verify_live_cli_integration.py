@@ -328,6 +328,36 @@ def main() -> int:
             config_path=cfg_file,
         )
 
+        print("[6c/8] Verifying Generic MCP Runtime Defense v1.3 CLI v0.4.0 commands...")
+        gw_out = json.loads(
+            _run_cli(
+                args.abbx_bin,
+                ["--format", "json", "defense", "gateway"],
+                token=args.operator_token,
+                base_url=args.base_url,
+                config_path=cfg_file,
+            ).stdout
+        )
+        assert gw_out["gateway"]["production_enforcement_enabled"] is False, gw_out
+        assert gw_out["sdks"]["contract_version"] == "1.3", gw_out
+
+        for sub in (
+            ["defense", "servers"],
+            ["defense", "tools"],
+            ["defense", "journal"],
+            ["defense", "unknown-outcomes"],
+            ["defense", "adapters"],
+            ["defense", "pool"],
+            ["defense", "shadow-reports"],
+        ):
+            _run_cli(
+                args.abbx_bin,
+                ["--format", "json", *sub],
+                token=args.operator_token,
+                base_url=args.base_url,
+                config_path=cfg_file,
+            )
+
         print("[7/8] Verifying Dashboard <-> CLI consistency and zero demo fallback...")
         dash = _fetch_dashboard_json(args.base_url, target_run)
         assert dash.get("source") != "demo" and dash.get("dataState") != "demo_fixture"

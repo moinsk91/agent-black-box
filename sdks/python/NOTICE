@@ -1,0 +1,8 @@
+Agent Black Box — Python Runtime Defense SDK (abbx-runtime-defense)
+Copyright 2026 Syntral Technologies LLC and Agent Black Box Contributors
+
+This product includes software developed by the Agent Black Box (ABBX AI) project
+(https://github.com/moinsk91/agent-black-box).
+
+Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0).
+Runtime dependencies installed from PyPI: httpx (BSD-3-Clause), pydantic (MIT).

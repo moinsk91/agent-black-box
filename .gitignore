@@ -39,7 +39,9 @@ node_modules/
 __pycache__/
 artifacts/
 backups/
-dist/
+/dist/
+!sdks/typescript/dist/
+!sdks/typescript/dist/**
 evidence/
 tools/
 .venv*/

@@ -163,16 +163,39 @@ export type RuntimeDefenseApprovalItem = {
   decision_id: string;
   action_id: string;
   run_id: string;
+  session_id?: string;
   requested_by_agent: string;
+  service_identity_id?: string | null;
   requested_tool: string;
   requested_operation: string;
   resource_id: string;
+  grant_id?: string | null;
+  action_fingerprint_sha256?: string;
+  policy_id?: string;
   policy_version: string;
   status: "PENDING" | "APPROVED" | "REJECTED" | "EXPIRED" | "CANCELLED" | "CONSUMED";
   non_overridable: boolean;
   reason_codes: string[];
   expires_at_utc: string;
   created_at_utc: string;
+};
+
+export type RuntimeDefenseUnknownOutcomeItem = {
+  journal_id: string;
+  action_id: string;
+  decision_id?: string | null;
+  run_id: string;
+  agent_instance_id: string;
+  server_id: string;
+  tool_id: string;
+  operation: string;
+  resource_id: string;
+  state: "OUTCOME_UNKNOWN";
+  is_destructive: boolean;
+  auto_retry_permitted: boolean;
+  reconciliation_status: string;
+  outcome_summary: string;
+  updated_at_utc: string;
 };
 
 export type RuntimeDefenseContainmentItem = {
@@ -222,6 +245,13 @@ export type RuntimeDefenseDashboardPayload = {
   decisions: RuntimeDefenseDecisionItem[];
   approvals: RuntimeDefenseApprovalItem[];
   containment: RuntimeDefenseContainmentItem[];
+  unknown_outcomes?: RuntimeDefenseUnknownOutcomeItem[];
+  registered_servers?: Array<Record<string, unknown>>;
+  registered_tools?: Array<Record<string, unknown>>;
+  adapter_status?: {
+    identity_revocation?: Record<string, unknown>;
+    runtime_isolation?: Record<string, unknown>;
+  };
 };
 
 export type DashboardDataState =

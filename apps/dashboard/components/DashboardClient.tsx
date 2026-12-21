@@ -2,6 +2,7 @@
 
 import { FormEvent, KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import CausalGraph from "./CausalGraph";
+import SyntheticApprovalConsole from "./SyntheticApprovalConsole";
 import type { DashboardData, DashboardDataState, Detection, GraphNode, Severity } from "@/lib/types";
 
 const SAFE_QUERY_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
@@ -1438,11 +1439,16 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
                         ) : (
                           filteredDefenseDecisions.map((dec) => {
                             const isSelected = activeDefenseDecision?.decision_id === dec.decision_id;
-                            const postureBadge = dec.simulated_only
-                              ? "SIMULATION ONLY (enforced=false)"
-                              : dec.enforced
-                                ? "SYNTHETIC ENFORCED (TEST ENV)"
-                                : "AUTHORIZED LEASE";
+                            const postureBadge =
+                              dec.operating_mode === "OBSERVE"
+                                ? "OBSERVE (Flight Recorder Only)"
+                                : dec.simulated_only
+                                  ? "SIMULATION ONLY (enforced=false)"
+                                  : dec.operating_mode === "APPROVAL" || dec.decision === "REQUIRE_APPROVAL"
+                                    ? "SYNTHETIC APPROVAL (Held Pending OIDC Approver)"
+                                    : dec.enforced
+                                      ? "SYNTHETIC ENFORCED (TEST ENV)"
+                                      : "AUTHORIZED LEASE";
                             return (
                               <div
                                 key={dec.decision_id}
@@ -1577,26 +1583,59 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
 
                       <div className="entity-meta-grid" style={{ marginTop: "0.9rem" }}>
                         <div>
-                          <span>Human Approval Queue ({data.runtimeDefense.approvals.length})</span>
+                          <span>
+                            Confirmed Cooperative Containment (
+                            {data.runtimeDefense.containment.filter((c) => c.status === "ACTIVE").length})
+                          </span>
                           <strong>
-                            {data.runtimeDefense.approvals.length === 0
-                              ? "No pending or historical approvals for this run"
-                              : data.runtimeDefense.approvals
-                                  .map((a) => `${a.approval_id} [${a.status}]`)
+                            {data.runtimeDefense.containment.filter((c) => c.status === "ACTIVE").length === 0
+                              ? "No confirmed cooperative synthetic restrictions or freezes active"
+                              : data.runtimeDefense.containment
+                                  .filter((c) => c.status === "ACTIVE")
+                                  .map((c) => `${c.containment_id}: ${c.action_type} on ${c.target_id} [CONFIRMED COOPERATIVE]`)
                                   .join(", ")}
                           </strong>
                         </div>
                         <div>
-                          <span>Synthetic Agent Restrictions &amp; Delegation Freezes ({data.runtimeDefense.containment.length})</span>
+                          <span>
+                            Advisory Containment Recommendations — NOT Contained (
+                            {data.runtimeDefense.containment.filter((c) => c.status === "ADVISORY").length})
+                          </span>
                           <strong>
-                            {data.runtimeDefense.containment.length === 0
-                              ? "No active synthetic restrictions or freezes for this run"
+                            {data.runtimeDefense.containment.filter((c) => c.status === "ADVISORY").length === 0
+                              ? "No advisory containment recommendations"
                               : data.runtimeDefense.containment
-                                  .map((c) => `${c.containment_id}: ${c.action_type} on ${c.target_id} [${c.status}]`)
+                                  .filter((c) => c.status === "ADVISORY")
+                                  .map((c) => `${c.containment_id}: ${c.action_type} [ADVISORY ONLY — NOT EXECUTED]`)
+                                  .join(", ")}
+                          </strong>
+                        </div>
+                        <div>
+                          <span>
+                            Unknown Execution Outcomes — Operator Review Required (
+                            {data.runtimeDefense.unknown_outcomes?.length ?? 0})
+                          </span>
+                          <strong>
+                            {(data.runtimeDefense.unknown_outcomes?.length ?? 0) === 0
+                              ? "0 ambiguous OUTCOME_UNKNOWN executions"
+                              : (data.runtimeDefense.unknown_outcomes ?? [])
+                                  .map(
+                                    (u) =>
+                                      `${u.journal_id}: ${u.tool_id} on ${u.resource_id} [OUTCOME_UNKNOWN · auto_retry=false]`
+                                  )
                                   .join(", ")}
                           </strong>
                         </div>
                       </div>
+
+                      <SyntheticApprovalConsole
+                        approvals={data.runtimeDefense.approvals}
+                        decisions={data.runtimeDefense.decisions}
+                        syntheticEnvironmentEnabled={Boolean(
+                          data.runtimeDefense.metrics.synthetic_active_enforcement_enabled
+                        )}
+                        onDecisionRecorded={refresh}
+                      />
                     </>
                   ) : (
                     <div className="empty-inline" role="status">

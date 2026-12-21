@@ -1,0 +1,46 @@
+{
+  "name": "@abbxai/runtime-defense",
+  "version": "0.1.0",
+  "description": "Cooperative MCP runtime security, shadow policy evaluation, and synthetic enforcement SDK for Agent Black Box (ABBX AI).",
+  "license": "Apache-2.0",
+  "author": "Syntral Technologies LLC (ABBX AI)",
+  "homepage": "https://abbxai.com",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/moinsk91/agent-black-box.git",
+    "directory": "sdks/typescript"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "examples",
+    "LICENSE",
+    "NOTICE",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "test": "node --test tests/sdk.test.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "keywords": [
+    "ai-security",
+    "mcp",
+    "agents",
+    "runtime-defense",
+    "observability",
+    "forensics",
+    "abbx"
+  ]
+}

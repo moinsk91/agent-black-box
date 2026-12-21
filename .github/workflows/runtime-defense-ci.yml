@@ -1,22 +1,24 @@
-name: Runtime Defense v1.2.0 Validation
+name: Runtime Defense v1.3.0 Validation
 
 on:
   push:
     branches:
       - feature/runtime-defense-foundation
       - feature/v1.2.0-runtime-defense
+      - feature/v1.3.0-generic-runtime-defense
   pull_request:
     branches:
       - feature/runtime-defense-foundation
       - feature/v1.2.0-runtime-defense
+      - feature/v1.3.0-generic-runtime-defense
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  postgres-and-defense-suite:
-    name: Runtime Defense, PostgreSQL 16 ACID & 1200-Workload Suite (Python ${{ matrix.python-version }})
+  postgres-gateway-sdks-and-defense-suite:
+    name: Gateway, SDKs, PostgreSQL 16 psycopg_pool & Adversarial Suite (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -46,7 +48,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Install runtime defense and API test dependencies
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install runtime defense, psycopg_pool, Python SDK, and build tools
         run: |
           python -m pip install --upgrade pip
           python -m pip install \
@@ -54,15 +59,27 @@ jobs:
             "pydantic>=2.7,<3.0" \
             "pydantic-settings>=2.0,<3.0" \
             "psycopg[binary]>=3.2,<4.0" \
+            "psycopg-pool>=3.2,<4.0" \
             "httpx>=0.27,<1.0" \
             "prometheus-client>=0.20,<1.0" \
             "pytest>=8.0,<9.0" \
-            "pyyaml>=6.0,<7.0"
-      - name: Apply PostgreSQL migrations 001..004 and verify static exposure checks
+            "pyyaml>=6.0,<7.0" \
+            "build>=1.2,<2.0"
+          python -m pip install -e ./sdks/python
+      - name: Validate TypeScript SDK strict typecheck, unit/HTTP tests, and tarball pack
+        working-directory: sdks/typescript
+        run: |
+          node --test tests/sdk.test.mjs
+          npx --yes typescript@5.8.2 --noEmit
+          npm pack --dry-run
+      - name: Build Python SDK wheel and sdist offline check
+        working-directory: sdks/python
+        run: python -m build --outdir /tmp/abbx-py-sdk-dist
+      - name: Apply PostgreSQL migrations 001..005 and verify static exposure checks
         run: |
           PYTHONPATH=. python scripts/postgres_migrate.py --dsn "$ABB_TEST_POSTGRES_DSN" --directory infrastructure/postgres/migrations
           PYTHONPATH=. python scripts/check_production_exposure.py
-      - name: Execute PostgreSQL 16 ACID, 20-Scenario Prevention, 1200-Case Workload, and 15-Failure Recovery Suites
+      - name: Execute v1.3.0 Gateway, Cross-Language Contracts, psycopg_pool PG16, Adversarial & Regression Suites
         run: |
           PYTHONPATH=. pytest -v \
             tests/test_postgres_migrations.py \
@@ -71,14 +88,19 @@ jobs:
             tests/test_v120_postgres_persistence.py \
             tests/test_v120_synthetic_prevention_acceptance.py \
             tests/test_v120_expanded_workload.py \
-            tests/test_v120_failure_and_recovery.py
-      - name: Run PostgreSQL 16 separated latency and 32-worker concurrency benchmarks
+            tests/test_v120_failure_and_recovery.py \
+            tests/test_v130_generic_gateway_and_contracts.py \
+            tests/test_v130_postgres_pooling_and_shadow.py \
+            tests/adversarial/test_v130_adversarial_validation.py \
+            sdks/python/tests/test_python_sdk.py
+      - name: Run bounded Shadow Evaluation smoke harness and PostgreSQL 16 psycopg_pool vs v1.2.0 benchmarks
         if: matrix.python-version == '3.12'
         run: |
-          PYTHONPATH=. python scripts/benchmark_v120_runtime_defense.py --iterations 150 --postgres-dsn "$ABB_BENCHMARK_POSTGRES_DSN"
+          PYTHONPATH=. python scripts/run_shadow_evaluation.py --config configs/shadow-eval/smoke.json
+          PYTHONPATH=. python scripts/benchmark_v130_vs_v120.py --iterations 120 --postgres-dsn "$ABB_BENCHMARK_POSTGRES_DSN"
 
   dashboard-production-build:
-    name: Next.js Runtime Defense Dashboard Build & Structure Verification
+    name: Next.js Runtime Defense & Synthetic Approval Dashboard Build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

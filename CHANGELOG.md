@@ -4,6 +4,22 @@ All notable public changes to **Agent Black Box (ABBX AI)** are documented in th
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.3.0-dev] — 2026-12-22 (`feature/v1.3.0-generic-runtime-defense` — Generic MCP Security Gateway, Python & TypeScript SDKs, `psycopg_pool`, Crash-Consistent Journal & Cooperative Adapters)
+
+### Added
+- **PostgreSQL Connection Pooling & Transaction Optimization (`005_runtime_defense_v130.sql` & `packages/runtime_defense/pool.py`):**
+  - Added bounded `psycopg_pool.ConnectionPool` management (`DefenseConnectionPool` with acquisition timeouts, health checks, rollback-on-error, graceful restart, and utilization metrics), `InvalidationCoherentCache`, and single-roundtrip replay/lease checks in `PostgresRuntimeDefenseStore`.
+- **Crash-Consistent 9-State Execution Journal & Transactional Outbox (`packages/runtime_defense/journal.py`):**
+  - Added durable tracking across `RECEIVED`, `AUTHORIZED`, `AWAITING_APPROVAL`, `EXECUTION_RESERVED`, `EXECUTION_STARTED`, `EXECUTION_CONFIRMED`, `EXECUTION_FAILED`, `OUTCOME_UNKNOWN`, and `DENIED`, propagating `downstream_idempotency_key` and guaranteeing zero automatic retries on ambiguous interrupted destructive operations (`OUTCOME_UNKNOWN`).
+- **Generic MCP Security Gateway & Tool Schema/Policy Binding (`services/mcp-security-gateway` & `packages/runtime_defense/tool_registry.py`):**
+  - Added cooperative MCP Policy Enforcement Point supporting standard MCP JSON-RPC `2.0` (`2025-03-26` and `2024-11-05`) over both `stdio` and `Streamable HTTP` (`application/json` & `text/event-stream` SSE), canonical JSON Schema SHA-256 drift detection (`TOOL_SCHEMA_FINGERPRINT_DRIFT`), untrusted tool metadata sanitization, and `OBSERVE` default mode with locked production enforcement.
+- **Python & TypeScript Runtime Defense SDKs & Shared `v1.3` Contracts (`sdks/python`, `sdks/typescript`, `contracts/runtime-defense/v1.3`):**
+  - Added `abbx-runtime-defense` `v0.1.0` (sync & async Python 3.11+ clients and MCP tool adapter) and `@abbxai/runtime-defense` `v0.1.0` (zero-runtime-dependency Node.js/TypeScript client with `AbortSignal` timeouts and MCP tool wrapper) verified for byte-identical canonical JSON and SHA-256 fingerprint parity across all 9 versioned contracts (`not` published to PyPI or npm).
+- **Trusted Agent Identity, OIDC/JWKS Human Approval Auth & Isolated Approval Console (`packages/runtime_defense/identity_oidc.py` & `apps/dashboard`):**
+  - Added RS256 signed runtime identity verification, OIDC/JWKS RS256 human approver validation (`abbx:human_approver`, key rotation, anti-self-approval, single-use `jti` replay ledger, `action_fingerprint_sha256` binding), and the `HttpOnly; SameSite=Strict` CSRF-protected Synthetic Approval Console (hard-disabled in `APP_ENV=production`).
+- **Multi-Agent Containment Scopes/Expiry, Synthetic Identity Revocation & Cooperative Runtime Isolation (`packages/runtime_defense/containment_adapters.py`):**
+  - Added scoped containment directives with TTL auto-expiry and rollback, `MockSyntheticIdentityProviderAdapter`, and `SyntheticWorkerRuntimeIsolationAdapter` (explicitly distinguished from OS/network isolation), plus the checkpointed `ShadowEvaluationHarness`, 18-vector independent adversarial suite, 35-endpoint Operator API, ABBX CLI `v0.4.0` (`38` read-only commands), developer integration guide, and 10 native GitHub Mermaid diagrams.
+
 ## [1.2.0-dev] — 2026-12-22 (`feature/v1.2.0-runtime-defense` — Persistent Shadow Telemetry & Controlled Synthetic Active Enforcement)
 
 ### Added

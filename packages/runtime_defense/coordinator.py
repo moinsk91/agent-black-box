@@ -791,10 +791,15 @@ class RuntimeDefenseCoordinator:
 
         tier = bundle.classify_tool_sensitivity(envelope.requested_tool, envelope.requested_operation)
 
-        # Durable Idempotency & Replay Protection Check (Batch 7)
+        # Durable Idempotency & Replay Protection Check (Batch 3 single-roundtrip fast path + Batch 7)
         try:
-            existing_by_action = self._store.get_decision_by_action_id(envelope.action_id)
-            prior_idem = self._store.get_idempotency_record(envelope.idempotency_key)
+            fast_pair = getattr(self._store, "check_replay_pair_fast", None)
+            if callable(fast_pair):
+                act_exists, prior_idem = fast_pair(envelope.action_id, envelope.idempotency_key)
+                existing_by_action = True if act_exists else None
+            else:
+                existing_by_action = self._store.get_decision_by_action_id(envelope.action_id)
+                prior_idem = self._store.get_idempotency_record(envelope.idempotency_key)
         except DefenseStorageError:
             return self._handle_engine_or_storage_failure(
                 envelope=envelope,
@@ -1174,6 +1179,23 @@ class RuntimeDefenseCoordinator:
         approval_req: ApprovalRequestRecord | None = None
         consumed_approval_id: str | None = None
 
+        # Mandatory approval-binding guard: if caller supplied an approval_id, validate it unconditionally
+        # even if the tampered target resource would otherwise have matched an ALLOW/FLAG rule!
+        if approval_id is not None and decision != SimulatedDecision.BLOCK:
+            existing_apr = self._store.get_approval_request(approval_id)
+            if (
+                existing_apr is None
+                or existing_apr.status != ApprovalStatus.APPROVED
+                or eval_ts >= _utc(existing_apr.expires_at_utc)
+                or existing_apr.action_fingerprint_sha256 != fingerprint
+                or existing_apr.non_overridable
+            ):
+                final_decision = SimulatedDecision.BLOCK
+                final_reasons.append("APPROVAL_ACTION_FINGERPRINT_OR_STATE_MISMATCH")
+                decision = SimulatedDecision.BLOCK
+            else:
+                decision = SimulatedDecision.REQUIRE_APPROVAL
+
         if decision in {SimulatedDecision.ALLOW, SimulatedDecision.FLAG}:
             lease_raw_token = f"lease_tok_{secrets.token_urlsafe(24)}"
             lease_record = ExecutionLeaseRecord(
@@ -1489,26 +1511,44 @@ class RuntimeDefenseCoordinator:
             )
         fingerprint = envelope.canonical_payload_fingerprint()
         token_sha = _sha256_hex(lease_raw_token)
-        lease = self._store.get_execution_lease(lease_id)
-        if lease is None:
-            raise LeaseConsumptionConflictError(f"Execution lease {lease_id!r} does not exist.")
-        if (
-            lease.agent_instance_id != envelope.agent_identity.agent_instance_id
-            or lease.session_id != envelope.session_id
-            or lease.requested_tool != envelope.requested_tool
-            or lease.requested_operation != envelope.requested_operation
-            or lease.resource_id != envelope.resource_id
-        ):
-            raise LeaseConsumptionConflictError(
-                "Execution lease binding mismatch against agent, session, tool, operation, or resource."
-            )
-        return self._store.consume_execution_lease_tx(
-            lease_id=lease_id,
-            expected_token_sha256=token_sha,
-            expected_fingerprint=fingerprint,
-            expected_policy_version=bundle.policy_version,
-            now_utc=ts,
+        expected_binding = (
+            envelope.agent_identity.agent_instance_id,
+            envelope.session_id,
+            envelope.requested_tool,
+            envelope.requested_operation,
+            envelope.resource_id,
         )
+        try:
+            return self._store.consume_execution_lease_tx(
+                lease_id=lease_id,
+                expected_token_sha256=token_sha,
+                expected_fingerprint=fingerprint,
+                expected_policy_version=bundle.policy_version,
+                now_utc=ts,
+                expected_binding=expected_binding,  # type: ignore[call-arg]
+            )
+        except TypeError:
+            # Backward-compatible fallback forSqliteDurableRuntimeDefenseStore / custom stores without expected_binding kwarg
+            lease = self._store.get_execution_lease(lease_id)
+            if lease is None:
+                raise LeaseConsumptionConflictError(f"Execution lease {lease_id!r} does not exist.")
+            if (
+                lease.agent_instance_id != expected_binding[0]
+                or lease.session_id != expected_binding[1]
+                or lease.requested_tool != expected_binding[2]
+                or lease.requested_operation != expected_binding[3]
+                or lease.resource_id != expected_binding[4]
+            ):
+                raise LeaseConsumptionConflictError(
+                    "Execution lease binding mismatch against agent, session, tool, operation, or resource."
+                )
+            return self._store.consume_execution_lease_tx(
+                lease_id=lease_id,
+                expected_token_sha256=token_sha,
+                expected_fingerprint=fingerprint,
+                expected_policy_version=bundle.policy_version,
+                now_utc=ts,
+            )
 
     def record_execution_outcome(
         self,

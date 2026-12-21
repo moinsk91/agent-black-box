@@ -1,0 +1,176 @@
+{
+  "contract_bundle_id": "abbx-runtime-defense-contracts",
+  "contract_version": "1.3",
+  "supported_versions": ["1.3"],
+  "max_payload_bytes": 32768,
+  "canonical_serialization": {
+    "encoding": "utf-8",
+    "json_key_ordering": "lexicographical_recursive",
+    "separators": [",", ":"],
+    "digest_algorithm": "sha256_hex_lowercase"
+  },
+  "contracts": {
+    "action_envelope": {
+      "required": [
+        "contract_version",
+        "action_id",
+        "agent_identity",
+        "run_id",
+        "session_id",
+        "requested_tool",
+        "requested_operation",
+        "resource_id",
+        "authority_scope",
+        "policy_version",
+        "request_timestamp",
+        "idempotency_key"
+      ],
+      "fingerprint_fields": [
+        "agent_instance_id",
+        "service_identity_id",
+        "run_id",
+        "session_id",
+        "requested_tool",
+        "requested_operation",
+        "resource_id",
+        "grant_id",
+        "destination_classification",
+        "data_classification",
+        "validated_parameters"
+      ]
+    },
+    "tool_registration": {
+      "required": [
+        "contract_version",
+        "server_id",
+        "tool_id",
+        "schema_sha256",
+        "input_schema",
+        "operation",
+        "resource_scope",
+        "classification",
+        "required_capabilities",
+        "policy_id",
+        "registration_version",
+        "trust_provenance"
+      ],
+      "classifications": [
+        "READ_ONLY",
+        "STATE_MUTATING",
+        "DESTRUCTIVE_CRITICAL",
+        "EXTERNAL_DATA_EGRESS"
+      ]
+    },
+    "authority_grant": {
+      "required": [
+        "contract_version",
+        "grant_id",
+        "issuer_id",
+        "subject_identity_id",
+        "capabilities",
+        "allowed_tools",
+        "allowed_operations",
+        "resource_scopes",
+        "status",
+        "issued_at_utc",
+        "expires_at_utc"
+      ],
+      "statuses": ["ACTIVE", "SUSPENDED", "REVOKED"]
+    },
+    "policy_decision": {
+      "required": [
+        "contract_version",
+        "decision_id",
+        "action_id",
+        "operating_mode",
+        "decision",
+        "simulated_only",
+        "enforced",
+        "policy_id",
+        "policy_version",
+        "action_fingerprint_sha256",
+        "reason_codes",
+        "evidence_posture"
+      ],
+      "operating_modes": ["OBSERVE", "SHADOW", "APPROVAL", "ENFORCE"],
+      "decisions": ["ALLOW", "FLAG", "REQUIRE_APPROVAL", "BLOCK", "OBSERVED_ONLY"]
+    },
+    "approval_request": {
+      "required": [
+        "contract_version",
+        "approval_id",
+        "decision_id",
+        "action_id",
+        "requested_by_agent",
+        "requested_tool",
+        "requested_operation",
+        "resource_id",
+        "action_fingerprint_sha256",
+        "status",
+        "expires_at_utc"
+      ],
+      "statuses": ["PENDING", "APPROVED", "REJECTED", "EXPIRED", "CANCELLED", "CONSUMED"]
+    },
+    "execution_reservation": {
+      "required": [
+        "contract_version",
+        "journal_id",
+        "action_id",
+        "decision_id",
+        "downstream_idempotency_key",
+        "action_fingerprint_sha256",
+        "state",
+        "is_destructive",
+        "auto_retry_permitted",
+        "reservation_expires_at_utc"
+      ],
+      "states": [
+        "RECEIVED",
+        "AUTHORIZED",
+        "AWAITING_APPROVAL",
+        "EXECUTION_RESERVED",
+        "EXECUTION_STARTED",
+        "EXECUTION_CONFIRMED",
+        "EXECUTION_FAILED",
+        "OUTCOME_UNKNOWN",
+        "DENIED"
+      ]
+    },
+    "execution_outcome": {
+      "required": [
+        "contract_version",
+        "journal_id",
+        "action_id",
+        "decision_id",
+        "state",
+        "backend_mutated",
+        "outcome_summary",
+        "completed_at_utc"
+      ]
+    },
+    "containment_record": {
+      "required": [
+        "contract_version",
+        "containment_id",
+        "run_id",
+        "target_type",
+        "target_id",
+        "action_type",
+        "status",
+        "containment_scope",
+        "synthetic_only"
+      ],
+      "statuses": ["ACTIVE", "RESUMED", "ADVISORY"]
+    },
+    "evidence_reference": {
+      "required": [
+        "contract_version",
+        "reference_id",
+        "run_id",
+        "evidence_class",
+        "integrity",
+        "created_at_utc"
+      ]
+    }
+  }
+}

@@ -607,12 +607,25 @@ class InMemoryRuntimeDefenseStore:
         expected_fingerprint: str,
         expected_policy_version: str,
         now_utc: datetime,
+        expected_binding: tuple[str, str, str, str, str] | None = None,
     ) -> ExecutionLeaseRecord:
         with self._lock:
             self._check_online()
             lease = self._leases.get(lease_id)
             if lease is None:
                 raise LeaseConsumptionConflictError(f"Execution lease {lease_id!r} not found.")
+            if expected_binding is not None:
+                exp_agent, exp_sess, exp_tool, exp_op, exp_res = expected_binding
+                if (
+                    lease.agent_instance_id != exp_agent
+                    or lease.session_id != exp_sess
+                    or lease.requested_tool != exp_tool
+                    or lease.requested_operation != exp_op
+                    or lease.resource_id != exp_res
+                ):
+                    raise LeaseConsumptionConflictError(
+                        "Execution lease binding mismatch against agent, session, tool, operation, or resource."
+                    )
             if _utc(now_utc) >= _utc(lease.expires_at_utc):
                 if lease.status == LeaseStatus.ISSUED:
                     self._leases[lease_id] = lease.model_copy(update={"status": LeaseStatus.EXPIRED})
@@ -1940,13 +1953,63 @@ class SqliteDurableRuntimeDefenseStore:
 
 
 class PostgresRuntimeDefenseStore:
-    """PostgreSQL 16+ ACID store backed by `003_runtime_defense.sql` with `SELECT ... FOR UPDATE` locks."""
+    """PostgreSQL 16+ ACID store backed by `004_runtime_defense.sql` & `005_runtime_defense_v130.sql`
+    with `psycopg_pool` connection pooling, `InvalidationCoherentCache`, and `SELECT ... FOR UPDATE` row locks.
+    """
 
-    def __init__(self, dsn: str, *, connect_timeout: int = 5) -> None:
+    def __init__(
+        self,
+        dsn: str,
+        *,
+        connect_timeout: int = 5,
+        use_pool: bool = True,
+        pool: Any = None,
+        pool_config: Any = None,
+        cache_ttl_seconds: float = 2.0,
+    ) -> None:
+        from .pool import DefenseConnectionPool, DefensePoolConfig, InvalidationCoherentCache
+
         self._dsn = dsn
         self._connect_timeout = connect_timeout
+        self._use_pool = bool(use_pool)
+        self._owns_pool = False
+        if pool is not None:
+            self._pool: DefenseConnectionPool | None = pool
+            self._use_pool = True
+        elif self._use_pool:
+            cfg = pool_config or DefensePoolConfig(
+                min_size=2,
+                max_size=20,
+                acquire_timeout_seconds=float(max(2, connect_timeout)),
+                connect_timeout_seconds=connect_timeout,
+            )
+            self._pool = DefenseConnectionPool(dsn, cfg, auto_open=True)
+            self._owns_pool = True
+        else:
+            self._pool = None
+        self._cache = InvalidationCoherentCache(ttl_seconds=cache_ttl_seconds if self._use_pool else 0.0)
+
+    @property
+    def pool(self) -> Any:
+        return self._pool
+
+    def invalidate_caches(self) -> int:
+        return self._cache.invalidate_all()
+
+    def get_pool_and_cache_metrics(self) -> dict[str, Any]:
+        return {
+            "pooled_mode": self._use_pool,
+            "pool": self._pool.get_metrics() if self._pool is not None else {"backend_driver": "unpooled_v120_compat"},
+            "coherent_cache": self._cache.snapshot_metrics(),
+        }
+
+    def close(self) -> None:
+        if self._owns_pool and self._pool is not None:
+            self._pool.close()
 
     def _connect(self):
+        if self._pool is not None:
+            return self._pool.connection()
         try:
             import psycopg
             from psycopg.rows import dict_row
@@ -2052,6 +2115,7 @@ class PostgresRuntimeDefenseStore:
                     _utc(record.created_at_utc),
                 ),
             )
+        self._cache.invalidate_all()
 
     def get_policy_version(self, policy_id: str, policy_version: str) -> PolicyVersionRecord | None:
         with self._connect() as conn, conn.cursor() as cur:
@@ -2074,13 +2138,20 @@ class PostgresRuntimeDefenseStore:
             return [self._pg_row_to_policy_version(r) for r in cur.fetchall()]
 
     def get_active_policy_version(self, policy_id: str) -> PolicyVersionRecord | None:
+        cache_key = f"active_policy:{policy_id}"
+        hit, val = self._cache.get(cache_key)
+        if hit:
+            return val
+        gen = self._cache.generation
         with self._connect() as conn, conn.cursor() as cur:
             cur.execute(
                 "SELECT * FROM abb_defense_policy_versions WHERE policy_id = %s AND lifecycle_state = 'ACTIVE' LIMIT 1",
                 (policy_id,),
             )
             row = cur.fetchone()
-            return self._pg_row_to_policy_version(row) if row else None
+            parsed = self._pg_row_to_policy_version(row) if row else None
+            self._cache.put(cache_key, parsed, expected_generation=gen)
+            return parsed
 
     def activate_policy_version_tx(
         self,
@@ -2143,6 +2214,7 @@ class PostgresRuntimeDefenseStore:
                         _utc(rollback.rolled_back_at_utc),
                     ),
                 )
+            self._cache.invalidate_all()
             return self._pg_row_to_policy_version(updated)
 
     def disable_policy_version_tx(
@@ -2177,6 +2249,7 @@ class PostgresRuntimeDefenseStore:
                     _utc(activation.activated_at_utc),
                 ),
             )
+            self._cache.invalidate_all()
             return self._pg_row_to_policy_version(updated)
 
     def list_policy_activations(self, policy_id: str | None = None) -> list[PolicyActivationRecord]:
@@ -2291,12 +2364,20 @@ class PostgresRuntimeDefenseStore:
                     _utc(grant.expires_at_utc),
                 ),
             )
+        self._cache.invalidate_all()
 
     def get_authority_grant(self, grant_id: str) -> TrustedAuthorityGrant | None:
+        cache_key = f"grant:{grant_id}"
+        hit, val = self._cache.get(cache_key)
+        if hit:
+            return val
+        gen = self._cache.generation
         with self._connect() as conn, conn.cursor() as cur:
             cur.execute("SELECT * FROM abb_authority_grants WHERE grant_id = %s", (grant_id,))
             row = cur.fetchone()
-            return self._pg_row_to_grant(row) if row else None
+            parsed = self._pg_row_to_grant(row) if row else None
+            self._cache.put(cache_key, parsed, expected_generation=gen)
+            return parsed
 
     def list_authority_grants(self, subject_identity_id: str | None = None) -> list[TrustedAuthorityGrant]:
         with self._connect() as conn, conn.cursor() as cur:
@@ -2338,6 +2419,7 @@ class PostgresRuntimeDefenseStore:
                     _utc(revocation.created_at_utc),
                 ),
             )
+            self._cache.invalidate_all()
             return self._pg_row_to_grant(row)
 
     def list_authority_revocations(self, grant_id: str | None = None) -> list[AuthorityRevocationRecord]:
@@ -2403,6 +2485,60 @@ class PostgresRuntimeDefenseStore:
             disclosure=r["disclosure"],
             created_at_utc=_utc(r["created_at_utc"]),
         )
+
+    def check_replay_pair_fast(
+        self,
+        action_id: str,
+        idempotency_key: str,
+    ) -> tuple[bool, IdempotencyLedgerRecord | None]:
+        """Single pooled SQL round-trip fetching action_id existence + idempotency ledger entry."""
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT
+                    EXISTS(SELECT 1 FROM abb_defense_decisions WHERE action_id = %s) AS action_exists,
+                    idem.idempotency_key,
+                    idem.action_id,
+                    idem.decision_id,
+                    idem.action_fingerprint_sha256,
+                    idem.agent_instance_id,
+                    idem.service_identity_id,
+                    idem.session_id,
+                    idem.run_id,
+                    idem.requested_tool,
+                    idem.requested_operation,
+                    idem.resource_id,
+                    idem.policy_version,
+                    idem.expires_at_utc,
+                    idem.created_at_utc
+                FROM (SELECT 1) AS dummy
+                LEFT JOIN abb_defense_idempotency_ledger AS idem
+                    ON idem.idempotency_key = %s
+                """,
+                (action_id, idempotency_key),
+            )
+            r = cur.fetchone()
+            if not r:
+                return False, None
+            act_exists = bool(r["action_exists"])
+            if r["idempotency_key"] is None:
+                return act_exists, None
+            return act_exists, IdempotencyLedgerRecord(
+                idempotency_key=r["idempotency_key"],
+                action_id=r["action_id"],
+                decision_id=r["decision_id"],
+                action_fingerprint_sha256=r["action_fingerprint_sha256"],
+                agent_instance_id=r["agent_instance_id"],
+                service_identity_id=r["service_identity_id"],
+                session_id=r["session_id"],
+                run_id=r["run_id"],
+                requested_tool=r["requested_tool"],
+                requested_operation=r["requested_operation"],
+                resource_id=r["resource_id"],
+                policy_version=r["policy_version"],
+                expires_at_utc=_utc(r["expires_at_utc"]),
+                created_at_utc=_utc(r["created_at_utc"]),
+            )
 
     def get_idempotency_record(self, idempotency_key: str) -> IdempotencyLedgerRecord | None:
         with self._connect() as conn, conn.cursor() as cur:
@@ -2972,6 +3108,7 @@ class PostgresRuntimeDefenseStore:
         expected_fingerprint: str,
         expected_policy_version: str,
         now_utc: datetime,
+        expected_binding: tuple[str, str, str, str, str] | None = None,
     ) -> ExecutionLeaseRecord:
         with self._connect() as conn, conn.transaction(), conn.cursor() as cur:
             cur.execute(
@@ -2982,6 +3119,18 @@ class PostgresRuntimeDefenseStore:
             if not row:
                 raise LeaseConsumptionConflictError(f"Execution lease {lease_id!r} not found.")
             lease = self._pg_row_to_lease(row)
+            if expected_binding is not None:
+                exp_agent, exp_sess, exp_tool, exp_op, exp_res = expected_binding
+                if (
+                    lease.agent_instance_id != exp_agent
+                    or lease.session_id != exp_sess
+                    or lease.requested_tool != exp_tool
+                    or lease.requested_operation != exp_op
+                    or lease.resource_id != exp_res
+                ):
+                    raise LeaseConsumptionConflictError(
+                        "Execution lease binding mismatch against agent, session, tool, operation, or resource."
+                    )
             if _utc(now_utc) >= _utc(lease.expires_at_utc):
                 raise LeaseConsumptionConflictError("Execution lease has expired.")
             if lease.status != LeaseStatus.ISSUED:
@@ -3060,6 +3209,7 @@ class PostgresRuntimeDefenseStore:
                     record.resumed_by,
                 ),
             )
+        self._cache.invalidate_all()
 
     def get_containment_action(self, containment_id: str) -> ContainmentActionRecord | None:
         with self._connect() as conn, conn.cursor() as cur:
@@ -3079,6 +3229,14 @@ class PostgresRuntimeDefenseStore:
         status: str | None = None,
         limit: int = 200,
     ) -> list[ContainmentActionRecord]:
+        is_hot_active_lookup = (
+            run_id is None and target_type is None and target_id is None and status == "ACTIVE" and limit == 500
+        )
+        if is_hot_active_lookup:
+            hit, val = self._cache.get("active_containments:500")
+            if hit:
+                return list(val)
+        gen = self._cache.generation
         clauses: list[str] = []
         params: list[Any] = []
         if run_id is not None:
@@ -3100,7 +3258,10 @@ class PostgresRuntimeDefenseStore:
                 f"SELECT * FROM abb_defense_containment_actions {where} ORDER BY created_at_utc DESC, containment_id DESC LIMIT %s",
                 tuple(params),
             )
-            return [self._pg_row_to_containment(r) for r in cur.fetchall()]
+            res = [self._pg_row_to_containment(r) for r in cur.fetchall()]
+            if is_hot_active_lookup:
+                self._cache.put("active_containments:500", tuple(res), expected_generation=gen)
+            return res
 
     def resume_agent_containment_tx(
         self,
@@ -3155,6 +3316,7 @@ class PostgresRuntimeDefenseStore:
                     resume_record.resumed_by,
                 ),
             )
+            self._cache.invalidate_all()
             return count
 
     def add_evidence_reference(self, ref: DefenseEvidenceReference) -> None:

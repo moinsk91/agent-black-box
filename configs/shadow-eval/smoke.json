@@ -1,0 +1,9 @@
+{
+  "schedule_name": "v130-bounded-smoke-evaluation",
+  "configured_duration_seconds": 1.2,
+  "tick_interval_seconds": 0.05,
+  "batch_size_per_tick": 18,
+  "checkpoint_every_ticks": 2,
+  "description": "Bounded short-duration smoke evaluation for v1.3.0 shadow harness verification (not multi-week validation).",
+  "optional_long_run_template": false
+}

@@ -1,0 +1,37 @@
+[build-system]
+requires = ["hatchling>=1.21.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "abbx-runtime-defense"
+version = "0.1.0"
+description = "Cooperative MCP runtime security, shadow policy evaluation, and synthetic enforcement SDK for Agent Black Box (ABBX AI)."
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.11"
+authors = [
+  { name = "Syntral Technologies LLC (ABBX AI)" }
+]
+keywords = ["ai-security", "mcp", "agents", "runtime-defense", "observability", "forensics"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: Apache Software License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Security",
+  "Typing :: Typed",
+]
+dependencies = [
+  "httpx>=0.27.0,<1.0.0",
+  "pydantic>=2.7.0,<3.0.0",
+]
+
+[project.urls]
+Homepage = "https://abbxai.com"
+Repository = "https://github.com/moinsk91/agent-black-box"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/abbx_runtime_defense"]
