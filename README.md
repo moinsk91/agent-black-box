@@ -134,6 +134,40 @@ See [docs/INSTALLATION_AND_TROUBLESHOOTING.md](docs/INSTALLATION_AND_TROUBLESHOO
 
 ---
 
+## ABBX CLI (`abbx-cli` v0.1.0 — Cross-Platform Terminal Client)
+
+`apps/cli` provides **`abbx`**, a lightweight, **read-only** Python 3.11+ terminal client for investigating runs, detections, incidents, causal graphs, and derived swarm signals, and exporting SHA-256 forensic evidence bundles.
+
+> **CLI vs. Backend & Compatibility Notes:**
+> - Installing `abbx-cli` installs **only** the terminal client (not the Docker backend stack).
+> - By default, `abbx` connects to a **local self-hosted** gateway (`http://127.0.0.1:3000`). Remote gateways require `https://` with TLS verification and operator credentials (`ABBX_BEARER_TOKEN` or `ABBX_CF_ACCESS_JWT`); invite-only ABBX AI hosted beta access remains separate from open-source availability.
+> - **Tested in CI:** Ubuntu LTS, Windows PowerShell, and macOS (`Python 3.11–3.13`). **Target pure-Python (`pipx` / `venv`) compatible:** Debian, Kali Linux, Arch Linux, and Windows WSL2 (`x86_64` & `ARM64`; dedicated distro CI planned). Never use `sudo pip`.
+
+```bash
+# Install in an isolated user environment (no root / no sudo pip)
+pipx install ./apps/cli
+# Or inside a virtual environment:
+# python3 -m venv .venv-abbx && source .venv-abbx/bin/activate && pip install ./apps/cli
+
+abbx init
+abbx status
+abbx runs list
+abbx incidents list
+abbx investigate <INCIDENT_ID>
+abbx trace <RUN_ID>
+abbx swarm inspect <RUN_ID>
+abbx export incident <INCIDENT_ID> --output-dir ./abbx-exports
+```
+
+Full CLI documentation:
+- [CLI Installation & Linux Distro Examples](docs/cli/INSTALLATION.md)
+- [Quickstart & Synthetic Investigation Walkthrough](docs/cli/QUICKSTART_AND_WALKTHROUGH.md)
+- [Command Reference, API Mapping & Exit Codes](docs/cli/COMMAND_REFERENCE.md)
+- [Configuration & Authentication Guide](docs/cli/CONFIGURATION_AND_AUTH.md)
+- [CLI Security Model & Troubleshooting](docs/cli/SECURITY_AND_TROUBLESHOOTING.md)
+
+---
+
 ## Security, Contributing & License
 
 - **Observation-Only Default:** Automatic blocking is disabled by default (`ABB_CONTAINMENT_DEFAULT_MODE=observe`, `MCP_CONTAINMENT_MODE=disabled`).

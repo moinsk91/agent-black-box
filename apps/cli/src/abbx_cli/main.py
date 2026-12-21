@@ -1,0 +1,560 @@
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
+
+"""Main Typer application entry point for ABBX CLI (`abbx` / `python -m abbx_cli`)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+import typer
+
+from abbx_cli import __version__
+from abbx_cli.auth import AuthCredentials
+from abbx_cli.client import AbbxClient
+from abbx_cli.commands.export import execute_export_incident, execute_export_run
+from abbx_cli.commands.forensics import (
+    execute_investigate,
+    execute_swarm_inspect,
+    execute_trace,
+)
+from abbx_cli.commands.inventory import (
+    execute_agents_list,
+    execute_detections_list,
+    execute_events_get,
+    execute_events_list,
+    execute_incidents_get,
+    execute_incidents_list,
+    execute_runs_list,
+)
+from abbx_cli.commands.system import (
+    execute_config_show,
+    execute_doctor,
+    execute_init,
+    execute_status,
+    execute_version,
+)
+from abbx_cli.commands.watch import run_bounded_watch
+from abbx_cli.config import DEFAULT_BASE_URL, CliConfig, load_cli_config
+from abbx_cli.errors import (
+    EXIT_NETWORK_OR_UPSTREAM,
+    AbbxError,
+)
+from abbx_cli.output import OutputContext, OutputFormat
+
+app = typer.Typer(
+    name="abbx",
+    help=(
+        "ABBX CLI — Read-only security forensics, causal graph tracing, and "
+        "multi-agent incident investigation for Agent Black Box (ABBX AI)."
+    ),
+    no_args_is_help=True,
+    add_completion=False,
+)
+
+config_app = typer.Typer(help="Inspect ABBX CLI configuration (credentials redacted).", no_args_is_help=True)
+agents_app = typer.Typer(help="Inspect observed AI agents from causal graphs and timelines.", no_args_is_help=True)
+runs_app = typer.Typer(help="Discover and inspect observed agent execution runs.", no_args_is_help=True)
+events_app = typer.Typer(help="List, inspect, and watch observed security events.", no_args_is_help=True)
+detections_app = typer.Typer(help="List security detections with verification status.", no_args_is_help=True)
+incidents_app = typer.Typer(help="List, inspect, and watch correlated security incidents.", no_args_is_help=True)
+swarm_app = typer.Typer(help="Inspect derived multi-agent swarm behavioral signals.", no_args_is_help=True)
+export_app = typer.Typer(help="Export forensic evidence bundles with SHA-256 manifests.", no_args_is_help=True)
+
+app.add_typer(config_app, name="config")
+app.add_typer(agents_app, name="agents")
+app.add_typer(runs_app, name="runs")
+app.add_typer(events_app, name="events")
+app.add_typer(detections_app, name="detections")
+app.add_typer(incidents_app, name="incidents")
+app.add_typer(swarm_app, name="swarm")
+app.add_typer(export_app, name="export")
+
+
+@dataclass
+class RuntimeState:
+    out: OutputContext
+    config_path: Path | None
+    base_url_override: str | None
+    timeout_override: float | None
+    ca_bundle_override: str | None
+
+    def load_config_and_auth(self) -> tuple[CliConfig, AuthCredentials]:
+        return load_cli_config(
+            config_path=self.config_path,
+            base_url_override=self.base_url_override,
+            timeout_override=self.timeout_override,
+            ca_bundle_override=self.ca_bundle_override,
+        )
+
+    def make_client(self) -> tuple[AbbxClient, CliConfig, AuthCredentials]:
+        cfg, auth = self.load_config_and_auth()
+        return AbbxClient(cfg, auth), cfg, auth
+
+
+def _state(ctx: typer.Context) -> RuntimeState:
+    st = ctx.obj
+    if isinstance(st, RuntimeState):
+        return st
+    return RuntimeState(
+        out=OutputContext(),
+        config_path=None,
+        base_url_override=None,
+        timeout_override=None,
+        ca_bundle_override=None,
+    )
+
+
+def _version_callback(value: bool) -> None:
+    if value:
+        typer.echo(f"abbx-cli {__version__}")
+        raise typer.Exit(code=0)
+
+
+@app.callback()
+def main_callback(
+    ctx: typer.Context,
+    base_url: str | None = typer.Option(
+        None,
+        "--base-url",
+        help="Agent Black Box gateway URL (default: http://127.0.0.1:3000; remote hosts require https://).",
+    ),
+    config: Path | None = typer.Option(
+        None,
+        "--config",
+        help="Path to TOML configuration file.",
+    ),
+    timeout: float | None = typer.Option(
+        None,
+        "--timeout",
+        help="HTTP request timeout in seconds (1-60).",
+    ),
+    ca_bundle: str | None = typer.Option(
+        None,
+        "--ca-bundle",
+        help="Optional path to custom PEM CA certificate bundle for TLS verification.",
+    ),
+    output_format: OutputFormat = typer.Option(
+        OutputFormat.TABLE,
+        "--format",
+        "-f",
+        case_sensitive=False,
+        help="Output format: table, json, jsonl, or csv.",
+    ),
+    no_color: bool = typer.Option(
+        False,
+        "--no-color",
+        help="Disable ANSI colors and terminal styling.",
+    ),
+    non_interactive: bool = typer.Option(
+        False,
+        "--non-interactive",
+        help="Run without interactive prompts or terminal animations.",
+    ),
+    version_flag: bool = typer.Option(
+        False,
+        "--version",
+        "-V",
+        callback=_version_callback,
+        is_eager=True,
+        help="Show CLI version and exit.",
+    ),
+) -> None:
+    """Global options for ABBX CLI."""
+    _ = version_flag
+    ctx.obj = RuntimeState(
+        out=OutputContext(
+            output_format=output_format,
+            no_color=no_color,
+            non_interactive=non_interactive,
+        ),
+        config_path=config,
+        base_url_override=base_url,
+        timeout_override=timeout,
+        ca_bundle_override=ca_bundle,
+    )
+
+
+def _guard(state: RuntimeState, fn: object, *args: object, **kwargs: object) -> None:
+    try:
+        callable_fn = fn  # type: ignore[assignment]
+        callable_fn(*args, **kwargs)  # type: ignore[operator]
+    except AbbxError as exc:
+        state.out.emit_error(exc)
+        raise typer.Exit(code=exc.exit_code) from exc
+
+
+@app.command("version")
+def cmd_version(ctx: typer.Context) -> None:
+    """Display ABBX CLI version, platform baseline, and runtime environment."""
+    st = _state(ctx)
+    _guard(st, execute_version, st.out)
+
+
+@app.command("init")
+def cmd_init(
+    ctx: typer.Context,
+    force: bool = typer.Option(False, "--force", help="Overwrite existing configuration file."),
+) -> None:
+    """Initialize a safe, secret-free ABBX CLI configuration file."""
+    st = _state(ctx)
+    target_url = st.base_url_override or DEFAULT_BASE_URL
+    _guard(
+        st,
+        execute_init,
+        st.out,
+        config_path=st.config_path,
+        base_url=target_url,
+        force=force,
+    )
+
+
+@config_app.command("show")
+def cmd_config_show(ctx: typer.Context) -> None:
+    """Display active merged CLI configuration with credentials redacted."""
+    st = _state(ctx)
+
+    def _run() -> None:
+        cfg, auth = st.load_config_and_auth()
+        execute_config_show(st.out, cfg, auth)
+
+    _guard(st, _run)
+
+
+@app.command("status")
+def cmd_status(
+    ctx: typer.Context,
+    probe_local_services: bool = typer.Option(
+        True,
+        "--probe-local-services/--no-probe-local-services",
+        help="When targeting loopback, also probe unauthenticated local service /health ports.",
+    ),
+) -> None:
+    """Check live Agent Black Box gateway status and discovered run state."""
+    st = _state(ctx)
+
+    def _run() -> None:
+        client, _cfg, _auth = st.make_client()
+        with client:
+            execute_status(st.out, client, probe_local_ports=probe_local_services)
+
+    _guard(st, _run)
+
+
+@app.command("doctor")
+def cmd_doctor(ctx: typer.Context) -> None:
+    """Run local runtime, configuration, TLS transport, and gateway diagnostics."""
+    st = _state(ctx)
+
+    def _run() -> None:
+        client, cfg, auth = st.make_client()
+        with client:
+            _report, healthy = execute_doctor(st.out, cfg, auth, client)
+        if not healthy:
+            raise typer.Exit(code=EXIT_NETWORK_OR_UPSTREAM)
+
+    _guard(st, _run)
+
+
+@runs_app.command("list")
+def cmd_runs_list(
+    ctx: typer.Context,
+    limit: int = typer.Option(50, "--limit", help="Maximum runs to return (1-500)."),
+    offset: int = typer.Option(0, "--offset", help="Pagination offset (>= 0)."),
+) -> None:
+    """List discovered agent execution runs from live telemetry."""
+    st = _state(ctx)
+
+    def _run() -> None:
+        client, _cfg, _auth = st.make_client()
+        with client:
+            execute_runs_list(st.out, client, limit=limit, offset=offset)
+
+    _guard(st, _run)
+
+
+@agents_app.command("list")
+def cmd_agents_list(
+    ctx: typer.Context,
+    run_id: str | None = typer.Option(None, "--run-id", help="Filter to a specific run ID."),
+    limit: int = typer.Option(50, "--limit", help="Maximum agents to return (1-500)."),
+    offset: int = typer.Option(0, "--offset", help="Pagination offset (>= 0)."),
+) -> None:
+    """List AI agents observed in causal graphs and run timelines."""
+    st = _state(ctx)
+
+    def _run() -> None:
+        client, _cfg, _auth = st.make_client()
+        with client:
+            execute_agents_list(st.out, client, run_id=run_id, limit=limit, offset=offset)
+
+    _guard(st, _run)
+
+
+@events_app.command("list")
+def cmd_events_list(
+    ctx: typer.Context,
+    run_id: str | None = typer.Option(None, "--run-id", help="Filter events to a specific run ID."),
+    limit: int = typer.Option(100, "--limit", help="Maximum events to return (1-500)."),
+    offset: int = typer.Option(0, "--offset", help="Pagination offset (>= 0)."),
+) -> None:
+    """List observed security events with provenance and verification tier."""
+    st = _state(ctx)
+
+    def _run() -> None:
+        client, _cfg, _auth = st.make_client()
+        with client:
+            execute_events_list(st.out, client, run_id=run_id, limit=limit, offset=offset)
+
+    _guard(st, _run)
+
+
+@events_app.command("get")
+def cmd_events_get(
+    ctx: typer.Context,
+    event_id: str = typer.Argument(..., help="Canonical security event ID."),
+    run_id: str | None = typer.Option(None, "--run-id", help="Optional run ID to scope lookup."),
+) -> None:
+    """Inspect a specific observed security event by EVENT_ID."""
+    st = _state(ctx)
+
+    def _run() -> None:
+        client, _cfg, _auth = st.make_client()
+        with client:
+            execute_events_get(st.out, client, event_id=event_id, run_id=run_id)
+
+    _guard(st, _run)
+
+
+@events_app.command("watch")
+def cmd_events_watch(
+    ctx: typer.Context,
+    run_id: str | None = typer.Option(None, "--run-id", help="Optional run ID to watch."),
+    interval: float = typer.Option(3.0, "--interval", help="Polling interval in seconds (2.0-300.0)."),
+    limit: int = typer.Option(100, "--limit", help="Maximum events fetched per poll (1-500)."),
+    max_polls: int | None = typer.Option(None, "--max-polls", help="Optional poll count limit before exit."),
+    max_failures: int = typer.Option(5, "--max-failures", help="Consecutive transient failure limit (1-20)."),
+) -> None:
+    """Watch newly observed security events via bounded HTTP polling."""
+    st = _state(ctx)
+
+    def _run() -> None:
+        client, _cfg, _auth = st.make_client()
+        with client:
+            run_bounded_watch(
+                st.out,
+                client,
+                kind="events",
+                run_id=run_id,
+                interval=interval,
+                limit=limit,
+                max_polls=max_polls,
+                max_failures=max_failures,
+            )
+
+    _guard(st, _run)
+
+
+@detections_app.command("list")
+def cmd_detections_list(
+    ctx: typer.Context,
+    run_id: str | None = typer.Option(None, "--run-id", help="Filter detections to a specific run ID."),
+    severity: str | None = typer.Option(None, "--severity", help="Filter by severity (CRITICAL, HIGH, MEDIUM, LOW)."),
+    limit: int = typer.Option(100, "--limit", help="Maximum detections to return (1-500)."),
+    offset: int = typer.Option(0, "--offset", help="Pagination offset (>= 0)."),
+) -> None:
+    """List deterministic security detections with PROVISIONAL_UNVERIFIED vs VERIFIED status."""
+    st = _state(ctx)
+
+    def _run() -> None:
+        client, _cfg, _auth = st.make_client()
+        with client:
+            execute_detections_list(st.out, client, run_id=run_id, severity=severity, limit=limit, offset=offset)
+
+    _guard(st, _run)
+
+
+@incidents_app.command("list")
+def cmd_incidents_list(
+    ctx: typer.Context,
+    run_id: str | None = typer.Option(None, "--run-id", help="Filter incidents to a specific run ID."),
+    severity: str | None = typer.Option(None, "--severity", help="Filter by severity (CRITICAL, HIGH, MEDIUM, LOW)."),
+    limit: int = typer.Option(50, "--limit", help="Maximum incidents to return (1-500)."),
+    offset: int = typer.Option(0, "--offset", help="Pagination offset (>= 0)."),
+) -> None:
+    """List correlated security incidents (excluding synthesized empty-state placeholders)."""
+    st = _state(ctx)
+
+    def _run() -> None:
+        client, _cfg, _auth = st.make_client()
+        with client:
+            execute_incidents_list(st.out, client, run_id=run_id, severity=severity, limit=limit, offset=offset)
+
+    _guard(st, _run)
+
+
+@incidents_app.command("get")
+def cmd_incidents_get(
+    ctx: typer.Context,
+    incident_id: str = typer.Argument(..., help="Correlated incident ID."),
+    run_id: str | None = typer.Option(None, "--run-id", help="Optional run ID to scope lookup."),
+) -> None:
+    """Inspect a correlated security incident by INCIDENT_ID."""
+    st = _state(ctx)
+
+    def _run() -> None:
+        client, _cfg, _auth = st.make_client()
+        with client:
+            execute_incidents_get(st.out, client, incident_id=incident_id, run_id=run_id)
+
+    _guard(st, _run)
+
+
+@incidents_app.command("watch")
+def cmd_incidents_watch(
+    ctx: typer.Context,
+    run_id: str | None = typer.Option(None, "--run-id", help="Optional run ID to watch."),
+    interval: float = typer.Option(3.0, "--interval", help="Polling interval in seconds (2.0-300.0)."),
+    limit: int = typer.Option(50, "--limit", help="Maximum incidents inspected per poll (1-500)."),
+    max_polls: int | None = typer.Option(None, "--max-polls", help="Optional poll count limit before exit."),
+    max_failures: int = typer.Option(5, "--max-failures", help="Consecutive transient failure limit (1-20)."),
+) -> None:
+    """Watch newly correlated security incidents via bounded HTTP polling."""
+    st = _state(ctx)
+
+    def _run() -> None:
+        client, _cfg, _auth = st.make_client()
+        with client:
+            run_bounded_watch(
+                st.out,
+                client,
+                kind="incidents",
+                run_id=run_id,
+                interval=interval,
+                limit=limit,
+                max_polls=max_polls,
+                max_failures=max_failures,
+            )
+
+    _guard(st, _run)
+
+
+@app.command("investigate")
+def cmd_investigate(
+    ctx: typer.Context,
+    incident_id: str = typer.Argument(..., help="Correlated incident ID to investigate."),
+    run_id: str | None = typer.Option(None, "--run-id", help="Optional run ID to scope lookup."),
+) -> None:
+    """Render full forensic dossier (incident, facts-only explanation, detections, timeline)."""
+    st = _state(ctx)
+
+    def _run() -> None:
+        client, _cfg, _auth = st.make_client()
+        with client:
+            execute_investigate(st.out, client, incident_id=incident_id, run_id=run_id)
+
+    _guard(st, _run)
+
+
+@app.command("trace")
+def cmd_trace(
+    ctx: typer.Context,
+    run_id: str = typer.Argument(..., help="Agent execution run ID to trace."),
+    resource_id: str | None = typer.Option(None, "--resource-id", help="Optional target resource ID."),
+) -> None:
+    """Inspect the causal and authority graph trace for RUN_ID."""
+    st = _state(ctx)
+
+    def _run() -> None:
+        client, _cfg, _auth = st.make_client()
+        with client:
+            execute_trace(st.out, client, run_id=run_id, resource_id=resource_id)
+
+    _guard(st, _run)
+
+
+@swarm_app.command("inspect")
+def cmd_swarm_inspect(
+    ctx: typer.Context,
+    run_id: str = typer.Argument(..., help="Agent execution run ID to inspect."),
+) -> None:
+    """Inspect derived multi-agent swarm coordination and transfer signals for RUN_ID."""
+    st = _state(ctx)
+
+    def _run() -> None:
+        client, _cfg, _auth = st.make_client()
+        with client:
+            execute_swarm_inspect(st.out, client, run_id=run_id)
+
+    _guard(st, _run)
+
+
+@export_app.command("incident")
+def cmd_export_incident(
+    ctx: typer.Context,
+    incident_id: str = typer.Argument(..., help="Correlated incident ID to export."),
+    output_dir: Path = typer.Option(
+        Path("./abbx-exports"),
+        "--output-dir",
+        "-o",
+        help="Destination parent directory for the forensic export bundle.",
+    ),
+    run_id: str | None = typer.Option(None, "--run-id", help="Optional run ID to scope lookup."),
+    overwrite: bool = typer.Option(False, "--overwrite", help="Allow overwriting an existing export bundle."),
+) -> None:
+    """Export an incident forensic evidence bundle (JSON, JSONL, CSV, metadata, MANIFEST.sha256)."""
+    st = _state(ctx)
+
+    def _run() -> None:
+        client, cfg, _auth = st.make_client()
+        with client:
+            execute_export_incident(
+                st.out,
+                client,
+                cfg,
+                incident_id=incident_id,
+                output_dir=output_dir,
+                run_id=run_id,
+                overwrite=overwrite,
+            )
+
+    _guard(st, _run)
+
+
+@export_app.command("run")
+def cmd_export_run(
+    ctx: typer.Context,
+    run_id: str = typer.Argument(..., help="Agent execution run ID to export."),
+    output_dir: Path = typer.Option(
+        Path("./abbx-exports"),
+        "--output-dir",
+        "-o",
+        help="Destination parent directory for the forensic export bundle.",
+    ),
+    resource_id: str | None = typer.Option(None, "--resource-id", help="Optional target resource ID."),
+    overwrite: bool = typer.Option(False, "--overwrite", help="Allow overwriting an existing export bundle."),
+) -> None:
+    """Export a run forensic evidence bundle (JSON, JSONL, CSV, metadata, MANIFEST.sha256)."""
+    st = _state(ctx)
+
+    def _run() -> None:
+        client, cfg, _auth = st.make_client()
+        with client:
+            execute_export_run(
+                st.out,
+                client,
+                cfg,
+                run_id=run_id,
+                output_dir=output_dir,
+                resource_id=resource_id,
+                overwrite=overwrite,
+            )
+
+    _guard(st, _run)
+
+
+def run() -> None:
+    """Entry point invoked by `abbx` console script and `python -m abbx_cli`."""
+    app()

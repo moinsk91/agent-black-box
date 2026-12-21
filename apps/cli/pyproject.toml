@@ -1,0 +1,93 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "abbx-cli"
+version = "0.1.0"
+description = "Cross-platform security forensics and causal observability CLI for Agent Black Box (ABBX AI)."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.11"
+authors = [
+  { name = "ABBX AI & Agent Black Box Contributors" }
+]
+keywords = [
+  "ai-security",
+  "ai-agents",
+  "mcp",
+  "digital-forensics",
+  "observability",
+  "opentelemetry",
+  "cybersecurity",
+  "cli"
+]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "Intended Audience :: Information Technology",
+  "Intended Audience :: System Administrators",
+  "License :: OSI Approved :: Apache Software License",
+  "Operating System :: POSIX :: Linux",
+  "Operating System :: MacOS",
+  "Operating System :: Microsoft :: Windows",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Security",
+  "Topic :: System :: Monitoring"
+]
+dependencies = [
+  "httpx>=0.27,<1.0",
+  "rich>=13.7,<15.0",
+  "typer>=0.12,<1.0"
+]
+
+[project.optional-dependencies]
+dev = [
+  "build>=1.2,<2.0",
+  "pytest>=8.0,<9.0",
+  "ruff>=0.8,<1.0"
+]
+
+[project.urls]
+Homepage = "https://abbxai.com"
+Repository = "https://github.com/moinsk91/agent-black-box"
+Documentation = "https://github.com/moinsk91/agent-black-box/tree/feature/abbx-cli/docs/cli"
+Issues = "https://github.com/moinsk91/agent-black-box/issues"
+
+[project.scripts]
+abbx = "abbx_cli.main:run"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/abbx_cli"]
+dev-mode-dirs = ["src"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+  "/src",
+  "/tests",
+  "/README.md",
+  "/LICENSE",
+  "/NOTICE",
+  "/pyproject.toml"
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S105", "S106"]
+ignore = ["B008"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S105", "S106"]

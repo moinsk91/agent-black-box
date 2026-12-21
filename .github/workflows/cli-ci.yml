@@ -1,0 +1,101 @@
+name: ABBX CLI Multi-OS Validation
+
+on:
+  push:
+    branches:
+      - feature/abbx-cli
+      - main
+    paths:
+      - "apps/cli/**"
+      - "docs/cli/**"
+      - ".github/workflows/cli-ci.yml"
+  pull_request:
+    paths:
+      - "apps/cli/**"
+      - "docs/cli/**"
+      - ".github/workflows/cli-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  cli-secret-scan:
+    name: Gitleaks Secret Scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Gitleaks v8.24.0
+        run: |
+          curl -sSL https://github.com/gitleaks/gitleaks/releases/download/v8.24.0/gitleaks_8.24.0_linux_x64.tar.gz -o /tmp/gitleaks.tar.gz
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+          chmod +x /tmp/gitleaks
+      - name: Scan CLI and repository with project and default rules
+        run: |
+          /tmp/gitleaks dir . --config .gitleaks.toml --redact
+          /tmp/gitleaks dir apps/cli --redact
+          /tmp/gitleaks dir docs/cli --redact
+
+  cli-matrix:
+    name: CLI (${{ matrix.os }}, Python ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python-version: ["3.11", "3.12", "3.13"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install CLI dev dependencies, lint, and run unit tests
+        working-directory: apps/cli
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+          ruff check src tests
+          pytest -v
+
+      - name: Build wheel and source distribution
+        working-directory: apps/cli
+        run: |
+          python -m build --wheel --sdist --outdir dist
+
+      - name: Validate clean wheel installation, metadata, help, and version
+        shell: bash
+        working-directory: apps/cli
+        run: |
+          python -m venv .venv-wheel
+          if [ -x ".venv-wheel/bin/python" ]; then
+            VP=".venv-wheel/bin/python"
+            ABBX=".venv-wheel/bin/abbx"
+          else
+            VP=".venv-wheel/Scripts/python.exe"
+            ABBX=".venv-wheel/Scripts/abbx.exe"
+          fi
+          "$VP" -m pip install --no-cache-dir dist/*.whl
+          "$ABBX" --help
+          "$ABBX" --format json version
+          "$VP" -m abbx_cli --help
+          "$VP" -m abbx_cli version
+          "$VP" -c "import importlib.metadata as m; meta = m.metadata('abbx-cli'); assert meta['Name'] == 'abbx-cli'; assert meta['Version'] == '0.1.0'"
+
+      - name: Validate clean sdist installation
+        shell: bash
+        working-directory: apps/cli
+        run: |
+          python -m venv .venv-sdist
+          if [ -x ".venv-sdist/bin/python" ]; then
+            VP=".venv-sdist/bin/python"
+            ABBX=".venv-sdist/bin/abbx"
+          else
+            VP=".venv-sdist/Scripts/python.exe"
+            ABBX=".venv-sdist/Scripts/abbx.exe"
+          fi
+          "$VP" -m pip install --no-cache-dir dist/*.tar.gz
+          "$ABBX" --help
+          "$ABBX" version
