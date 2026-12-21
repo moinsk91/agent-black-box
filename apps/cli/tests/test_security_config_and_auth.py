@@ -135,9 +135,15 @@ def test_terminal_escape_and_rich_markup_injection_sanitized() -> None:
     redacted = redact_record(
         {
             "Authorization": "Bearer topsecret",
+            "secret_bundle": {"nested_dict_does_not_crash": True},
+            "transfer_authorization": {"authorization_status_by_transfer": {"t1": "authorized"}},
+            "raw_secret_present": False,
             "nested": {"service_token": "secret123", "safe": "ok\x1b[2J"},
         }
     )
     assert redacted["Authorization"] == "[REDACTED]"
+    assert redacted["secret_bundle"] == "[REDACTED]"
+    assert redacted["transfer_authorization"]["authorization_status_by_transfer"]["t1"] == "authorized"
+    assert redacted["raw_secret_present"] is False
     assert redacted["nested"]["service_token"] == "[REDACTED]"
     assert "\x1b" not in redacted["nested"]["safe"]
