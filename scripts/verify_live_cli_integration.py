@@ -16,6 +16,8 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -49,6 +51,11 @@ def _run_cli(
         *args,
     ]
     proc = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=45)
+    if expect_code == 0 and proc.returncode == 5 and "rate_limited" in proc.stderr:
+        wait_s = 60 - (int(time.time()) % 60) + 2
+        print(f"    [rate-limit window rollover] HTTP 429 observed after burst; waiting {wait_s}s for next window...")
+        time.sleep(wait_s)
+        proc = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=45)
     if proc.returncode != expect_code:
         raise RuntimeError(
             f"Command {' '.join(cmd)} exited with {proc.returncode} (expected {expect_code}).\n"
@@ -60,9 +67,18 @@ def _run_cli(
 def _fetch_dashboard_json(base_url: str, run_id: str) -> dict[str, Any]:
     url = f"{base_url.rstrip('/')}/api/dashboard?run_id={run_id}&prefer_live_empty=true"
     req = urllib.request.Request(url, headers={"Accept": "application/json"})
-    with urllib.request.urlopen(req, timeout=15) as resp:
-        assert resp.status == 200, f"Expected HTTP 200 from /api/dashboard, got {resp.status}"
-        return json.loads(resp.read().decode("utf-8"))
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            assert resp.status == 200, f"Expected HTTP 200 from /api/dashboard, got {resp.status}"
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        if exc.code == 429:
+            wait_s = 60 - (int(time.time()) % 60) + 2
+            time.sleep(wait_s)
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                assert resp.status == 200
+                return json.loads(resp.read().decode("utf-8"))
+        raise
 
 
 def main() -> int:

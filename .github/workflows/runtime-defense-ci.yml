@@ -70,7 +70,8 @@ jobs:
         working-directory: sdks/typescript
         run: |
           node --test tests/sdk.test.mjs
-          npx --yes typescript@5.8.2 --noEmit
+          npm install --prefix "$RUNNER_TEMP/ts-check" --no-fund --no-audit typescript@5.8.2 @types/node@22
+          "$RUNNER_TEMP/ts-check/node_modules/.bin/tsc" -p tsconfig.json --noEmit --typeRoots "$RUNNER_TEMP/ts-check/node_modules/@types"
           npm pack --dry-run
       - name: Build Python SDK wheel and sdist offline check
         working-directory: sdks/python
