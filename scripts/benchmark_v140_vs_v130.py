@@ -51,6 +51,7 @@ from packages.runtime_defense import (  # noqa: E402
     PostgresGenerationBackend,
     PostgresRuntimeDefenseStore,
     RuntimeDefenseCoordinator,
+    SensitiveToolTier,
     SharedDistributedRateLimiter,
     SharedGenerationBackend,
     SqliteDurableRuntimeDefenseStore,
@@ -140,26 +141,34 @@ def run_benchmark(pg_dsn: str | None = None, iterations: int = 120) -> dict[str,
             admin=admin,
         )
 
-        jwks = MockJwksEndpoint()
-        id_provider = SyntheticSignedAgentIdentityProvider(
-            jwks=jwks, trusted_issuers=frozenset({"https://idp.synthetic.abbx.local"}), expected_audience="abbx-mcp-security-gateway"
-        )
-        agent_tok = id_provider.issue_token(
-            agent_id="agent:bench-v140",
-            service_identity_id="finance-service-v140",
-            session_id="sess_bench_v140",
-            run_id="run_bench_v140",
-            transport_binding="http-mcp:mcp_bench_v140",
-            ttl_seconds=3600,
+        idp_jwks = MockJwksEndpoint("https://idp.synthetic.abbx.local", initial_kid="bench-v140-k1")
+        id_provider = SyntheticSignedAgentIdentityProvider(jwks_sources={idp_jwks.issuer: idp_jwks.fetch_jwks})
+        ep = int(time.time())
+        agent_tok = idp_jwks.active_key.sign_rs256_jwt(
+            {
+                "iss": idp_jwks.issuer,
+                "aud": "abbx-mcp-runtime-gateway",
+                "sub": "agent_bench_v140",
+                "jti": f"cred_bench_v140_{secrets.token_hex(4)}",
+                "principal_type": "session_bound",
+                "agent_definition_id": "bench_agent_v140",
+                "service_identity_id": "finance-service-v140",
+                "session_id": "sess_bench_v140",
+                "runtime_id": "rt_bench_v140",
+                "transport_identity": "mcp-bench-v140",
+                "mcp_server_id": "mcp_bench_v140",
+                "nbf": ep - 10,
+                "exp": ep + 600,
+            }
         )
 
         backend = CallableToolMcpBackend("mcp_bench_v140")
         mutation_count = 0
 
-        def _read_doc(args: dict[str, Any], meta: dict[str, Any]) -> dict[str, Any]:
+        def _read_doc(args: dict[str, Any], _meta: dict[str, Any]) -> dict[str, Any]:
             return {"doc_id": args.get("doc_id", "doc_1"), "ok": True}
 
-        def _delete_doc(args: dict[str, Any], meta: dict[str, Any]) -> dict[str, Any]:
+        def _delete_doc(args: dict[str, Any], _meta: dict[str, Any]) -> dict[str, Any]:
             nonlocal mutation_count
             mutation_count += 1
             return {"deleted": True}
@@ -168,62 +177,59 @@ def run_benchmark(pg_dsn: str | None = None, iterations: int = 120) -> dict[str,
         backend.add_tool(name="read_document", description="Read doc", input_schema=schema, handler=_read_doc)
         backend.add_tool(name="delete_record", description="Delete record", input_schema=schema, handler=_delete_doc)
 
-        registry = TrustedMcpToolRegistry()
-        registry.register_server(server_id="mcp_bench_v140", display_name="Bench MCP", transport="streamable_http", registered_by="admin")
+        registry = TrustedMcpToolRegistry(pg_pool=pg_pool)
+        registry.register_server(server_id="mcp_bench_v140", display_name="Bench MCP v140", transport="both", admin=admin)
         registry.register_tool(
             server_id="mcp_bench_v140",
-            tool_name="read_document",
+            tool_id="read_document",
             input_schema=schema,
-            supported_operation="read",
+            operation="read",
             resource_scope="doc",
-            classification="READ_ONLY",
+            classification=SensitiveToolTier.READ_ONLY,
             required_capabilities=("docs.read",),
-            policy_id="default-shadow-policy",
-            min_policy_version="2026.12.v1",
-            registered_by="admin",
+            policy_id="abbx-default-shadow-policy",
+            admin=admin,
         )
         registry.register_tool(
             server_id="mcp_bench_v140",
-            tool_name="delete_record",
+            tool_id="delete_record",
             input_schema=schema,
-            supported_operation="delete",
+            operation="delete",
             resource_scope="doc",
-            classification="DESTRUCTIVE_CRITICAL",
+            classification=SensitiveToolTier.DESTRUCTIVE_CRITICAL,
             required_capabilities=("docs.delete",),
-            policy_id="default-shadow-policy",
-            min_policy_version="2026.12.v1",
-            registered_by="admin",
+            policy_id="abbx-default-shadow-policy",
+            admin=admin,
         )
 
         gw = GenericMcpSecurityGateway(
-            backend=backend,
+            upstream=backend,
             coordinator=coord,
             tool_registry=registry,
             journal=journal,
             identity_provider=id_provider,
-            transport_caller_id="mcp-bench-v140",
-            default_mode=OperatingMode.ENFORCE,
-            enable_synthetic_enforcement=True,
         )
 
         caller_ctx = McpCallerSecurityContext(
-            transport_type="http-mcp",
-            bearer_token=agent_tok,
-            session_id="sess_bench_v140",
+            authenticated_transport_identity="mcp-bench-v140",
+            runtime_credential_jwt=agent_tok,
+            grant_id="grant_v140_bench_read",
             run_id="run_bench_v140",
+            session_id="sess_bench_v140",
+            runtime_id="rt_bench_v140",
         )
 
         # Verify unauthorized delete is blocked (0 unauthorized mutations)
-        unauth_resp = gw.handle_jsonrpc(
+        unauth_resp, _ = gw.handle_jsonrpc_object(
             {
                 "jsonrpc": "2.0",
                 "id": "unauth_1",
                 "method": "tools/call",
                 "params": {"name": "delete_record", "arguments": {"doc_id": "doc_7281"}},
             },
-            caller_ctx=caller_ctx,
+            caller_context=caller_ctx,
         )
-        assert unauth_resp.get("result", {}).get("isError") is True
+        assert isinstance(unauth_resp, dict) and unauth_resp.get("result", {}).get("isError") is True
         assert mutation_count == 0
 
         # Single-worker protected MCP call benchmark
@@ -233,16 +239,16 @@ def run_benchmark(pg_dsn: str | None = None, iterations: int = 120) -> dict[str,
         for i in range(iterations):
             t0 = time.perf_counter_ns()
             try:
-                resp = gw.handle_jsonrpc(
+                resp, _ = gw.handle_jsonrpc_object(
                     {
                         "jsonrpc": "2.0",
                         "id": f"s_{i}",
                         "method": "tools/call",
                         "params": {"name": "read_document", "arguments": {"doc_id": f"doc_{i}"}},
                     },
-                    caller_ctx=caller_ctx,
+                    caller_context=caller_ctx,
                 )
-                if resp.get("result", {}).get("isError"):
+                if not isinstance(resp, dict) or resp.get("result", {}).get("isError"):
                     single_errs += 1
                 else:
                     single_samples.append((time.perf_counter_ns() - t0) / 1_000_000.0)
@@ -250,7 +256,7 @@ def run_benchmark(pg_dsn: str | None = None, iterations: int = 120) -> dict[str,
                 single_errs += 1
         single_stats = _summarize(single_samples, time.perf_counter() - t0_all, single_errs)
 
-        # Durable transaction layer (distributed cache + shared rate limit + coordinator persist)
+        # Durable distributed cache + shared rate limit transaction benchmark
         tx_samples: list[float] = []
         tx_errs = 0
         t0_tx = time.perf_counter()
@@ -275,23 +281,24 @@ def run_benchmark(pg_dsn: str | None = None, iterations: int = 120) -> dict[str,
 
         # Concurrency matrix (1, 8, 16, 32 workers)
         concurrency_matrix: dict[str, Any] = {}
-        for workers, total_ops in ((1, 64), (8, 96), (16, 160), (32, 256)):
+        worker_plan = ((1, 32), (8, 64), (16, 96), (32, 192)) if iterations < 50 else ((1, 64), (8, 96), (16, 160), (32, 256))
+        for workers, total_ops in worker_plan:
             samples: list[float] = []
             errs = 0
             t_wall = time.perf_counter()
 
             def _worker_call(idx: int) -> float:
                 t_s = time.perf_counter_ns()
-                r = gw.handle_jsonrpc(
+                r, _ = gw.handle_jsonrpc_object(
                     {
                         "jsonrpc": "2.0",
                         "id": f"c_{workers}_{idx}_{secrets.token_hex(3)}",
                         "method": "tools/call",
                         "params": {"name": "read_document", "arguments": {"doc_id": f"doc_{workers}_{idx}"}},
                     },
-                    caller_ctx=caller_ctx,
+                    caller_context=caller_ctx,
                 )
-                if r.get("result", {}).get("isError"):
+                if not isinstance(r, dict) or r.get("result", {}).get("isError"):
                     raise RuntimeError("protected_call_error")
                 return (time.perf_counter_ns() - t_s) / 1_000_000.0
 
