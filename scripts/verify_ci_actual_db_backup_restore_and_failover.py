@@ -336,7 +336,7 @@ def main() -> int:
                     signed_cp["head_hash_sha256"],
                     signed_cp["key_id"],
                     "HMAC-SHA256",
-                    signed_cp["signature_hmac_sha256"],
+                    signed_cp["signature_hex"],
                 ),
             )
 
@@ -452,7 +452,7 @@ def main() -> int:
             assert cp_row is not None
             assert cp_row[0] == "tenant_alpha"
             assert cp_row[1] == signed_cp["head_hash_sha256"]
-            assert cp_row[2] == signed_cp["signature_hmac_sha256"]
+            assert cp_row[2] == signed_cp["signature_hex"]
 
         assert restored_counts["security_events"] == 2
         assert restored_counts["abb_defense_policies"] >= 1
@@ -551,7 +551,7 @@ def main() -> int:
 
         # Replica B reconciles the interrupted in-flight action left in EXECUTION_STARTED across DB restart
         reconciled = jrn_rep_b.reconcile_interrupted_executions()
-        assert reconciled.transitioned_to_unknown >= 1
+        assert reconciled.interrupted_executions_marked_unknown >= 1
         unknown_rows = jrn_rep_a.list_unknown_outcomes(run_id="run_dr_v170_001")
         assert any(u.action_id == "act_multi_replica_race_01" and u.state == ExecutionState.OUTCOME_UNKNOWN for u in unknown_rows)
 
@@ -587,7 +587,7 @@ def main() -> int:
                 "readiness_during_pg_outage_http_status": degraded_health.status_code,
                 "readiness_after_pg_recovery_http_status": recovered_health.status_code,
                 "pg_controlled_restart_reconnection_ms": pg_restart_recovery_ms,
-                "interrupted_inflight_reconciled_to_outcome_unknown": reconciled.transitioned_to_unknown,
+                "interrupted_inflight_reconciled_to_outcome_unknown": reconciled.interrupted_executions_marked_unknown,
                 "limitations_retained": [
                     "Validated stateless multi-replica reconnection and controlled single-primary PostgreSQL restart recovery; multi-node streaming standby promotion and Neo4j Enterprise causal clustering are NOT claimed."
                 ],
