@@ -31,7 +31,7 @@ from .exceptions import (
 )
 
 __version__ = "0.5.0"
-SWARM_CONTRACT_VERSION = "1.7.0"
+SWARM_CONTRACT_VERSION = "1.5.0"
 SUPPORTED_CONTRACT_VERSIONS: tuple[str, ...] = ("1.3", "1.4.0", "1.5.0", "1.6.0", "1.7.0")
 
 

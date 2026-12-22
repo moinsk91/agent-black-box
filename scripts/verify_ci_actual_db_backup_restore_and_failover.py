@@ -164,10 +164,10 @@ def main() -> int:
         mig_dir = ROOT / "infrastructure" / "postgres" / "migrations"
         v100_only_dir = dump_dir / "mig_v100"
         v100_only_dir.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(mig_dir / "001_initial_security_events.sql", v100_only_dir / "001_initial_security_events.sql")
+        shutil.copy2(mig_dir / "001_security_events.sql", v100_only_dir / "001_security_events.sql")
 
         first_v100 = apply_migrations(dsn=src_dsn, directory=v100_only_dir)
-        assert first_v100 == ["001_initial_security_events.sql"]
+        assert first_v100 == ["001_security_events.sql"]
 
         # Insert historical v1.0.0 canonical event BEFORE applying v1.2..v1.6 migrations
         now_utc = datetime.now(timezone.utc)
@@ -193,7 +193,7 @@ def main() -> int:
         # Incompatible / tampered migration checksum must fail closed
         bad_mig_dir = dump_dir / "mig_tampered"
         shutil.copytree(mig_dir, bad_mig_dir)
-        (bad_mig_dir / "002_runtime_defense_v120.sql").write_text("-- tampered schema\nSELECT 1;\n", encoding="utf-8")
+        (bad_mig_dir / "004_runtime_defense.sql").write_text("-- tampered schema\nSELECT 1;\n", encoding="utf-8")
         incompatible_rejected = False
         try:
             apply_migrations(dsn=src_dsn, directory=bad_mig_dir)
@@ -594,7 +594,7 @@ def main() -> int:
             "batch16_historical_migration_and_upgrade": {
                 "status": "PASS",
                 "historical_v100_seed_preserved": True,
-                "ordered_migrations_applied": ["001_initial_security_events.sql"] + upgraded,
+                "ordered_migrations_applied": ["001_security_events.sql"] + upgraded,
                 "repeated_idempotent_run_noop": True,
                 "incompatible_tampered_checksum_rejected": True,
             },

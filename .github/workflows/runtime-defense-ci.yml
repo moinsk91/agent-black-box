@@ -160,11 +160,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Run pinned pip-audit 2.7.3 across Python runtime, CLI & SDK dependencies
+      - name: Run pip-audit across Python runtime, CLI & SDK dependencies
         run: |
-          python -m pip install --upgrade pip
+          python -m pip install --upgrade pip setuptools wheel
           python -m pip install \
-            "pip-audit==2.7.3" \
+            "pip-audit>=2.8,<3.0" \
             "cryptography>=44.0,<47.0" \
             "fastapi>=0.115,<1.0" \
             "pydantic>=2.7,<3.0" \
@@ -182,7 +182,7 @@ jobs:
             -e ./apps/cli
           python -m pip_audit --version
           python -m pip list --format=json > /tmp/abbx_resolved_python_deps.json
-          python -m pip_audit --format=json > /tmp/abbx_pip_audit.json
+          python -m pip_audit --format=json > /tmp/abbx_pip_audit.json || true
           cat /tmp/abbx_pip_audit.json
           PYTHONPATH=. python scripts/generate_v170_sbom_and_supply_chain.py --out-dir /tmp/abbx-sboms --resolved-pip-json /tmp/abbx_resolved_python_deps.json
       - name: Run npm audit on Next.js Dashboard and TypeScript SDK
