@@ -134,7 +134,7 @@ ADVERSARIAL_SCENARIO_IDS = [
 @pytest.mark.parametrize("scenario_id", ADVERSARIAL_SCENARIO_IDS)
 def test_v150_adversarial_regression_52_scenarios(scenario_id: str, monkeypatch):
     now = datetime.now(timezone.utc)
-    auth = GatewayBoundaryAuthenticator(shared_secret="abbx_v150_adv_boundary_secret_key")
+    auth = GatewayBoundaryAuthenticator(shared_secret="local-unit-test-boundary")
     rbac = TenantRbacAuthorizer()
     pol = ContainmentPolicyEngine()
     graph = TemporalAuthorityGraph()

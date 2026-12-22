@@ -540,7 +540,7 @@ def test_batch16_production_lock_and_batch17_unreachable_agent_never_confirmed(m
 
 
 def test_batch3_gateway_replay_and_body_binding_and_batch24_concurrent_races():
-    auth = GatewayBoundaryAuthenticator(shared_secret="abbx_v150_gateway_boundary_secret_key")
+    auth = GatewayBoundaryAuthenticator(shared_secret="local-unit-test-boundary")
     body_sha = hashlib.sha256(b'{"doc_id":"invoice_7281"}').hexdigest()
     hdrs = auth.sign_backend_headers(
         tenant_id="tenant_alpha",

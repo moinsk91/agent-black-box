@@ -1027,7 +1027,7 @@ def _register_v150_swarm_cli_commands() -> None:
         ("machine-speed-metrics", "machine-speed-metrics", "Machine-Speed Response Metrics"),
     ]
     for cmd_name, endpoint_suffix, panel_title in specs:
-        def _make_cmd(ep: str = endpoint_suffix, ttl: str = panel_title) -> Any:
+        def _make_cmd(ep: str = endpoint_suffix, ttl: str = panel_title) -> object:
             def _cmd(
                 ctx: typer.Context,
                 tenant_id: str | None = typer.Option(None, "--tenant-id", help="Optional tenant scope."),
