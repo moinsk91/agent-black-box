@@ -6,8 +6,8 @@
 
 from __future__ import annotations
 
-__version__ = "0.5.0"
+__version__ = "0.6.0"
 PACKAGE_NAME = "abbx-cli"
 CLI_COMMAND = "abbx"
 PLATFORM_BASELINE_VERSION = "1.0.0"
-TARGET_PLATFORM_VERSION = "1.4.0"
+TARGET_PLATFORM_VERSION = "1.5.0"

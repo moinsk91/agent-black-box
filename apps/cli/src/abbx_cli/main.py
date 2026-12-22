@@ -1012,6 +1012,46 @@ def cmd_defense_distributed_containment(ctx: typer.Context) -> None:
     _guard(st, _run)
 
 
+def _register_v150_swarm_cli_commands() -> None:
+    specs = [
+        ("swarm-inventory", "inventory", "Swarm Inventory"),
+        ("temporal-authority", "temporal-authority-graph", "Temporal Authority Graph"),
+        ("effective-authority", "effective-authority", "Effective Authority"),
+        ("blast-radius", "blast-radius", "Blast Radius Estimate"),
+        ("swarm-signals", "signals", "Correlated Security Signals"),
+        ("swarm-plans", "plans", "Swarm Containment Plans"),
+        ("swarm-executions", "executions", "Verified Containment Executions"),
+        ("verification-evidence", "verification-evidence", "Containment Verification Evidence"),
+        ("collateral-impact", "collateral-impact", "Collateral-Impact Metrics"),
+        ("recovery-status", "recovery-status", "Recovery & Reconciliation Status"),
+        ("machine-speed-metrics", "machine-speed-metrics", "Machine-Speed Response Metrics"),
+    ]
+    for cmd_name, endpoint_suffix, panel_title in specs:
+        def _make_cmd(ep: str = endpoint_suffix, ttl: str = panel_title) -> Any:
+            def _cmd(
+                ctx: typer.Context,
+                tenant_id: str | None = typer.Option(None, "--tenant-id", help="Optional tenant scope."),
+            ) -> None:
+                st = _state(ctx)
+
+                def _run() -> None:
+                    client, _cfg, _auth = st.make_client()
+                    with client:
+                        execute_defense_v140_panel(
+                            st.out, client.get_swarm_defense_endpoint(ep, tenant_id=tenant_id), title=ttl
+                        )
+
+                _guard(st, _run)
+
+            _cmd.__doc__ = f"Inspect {ttl} (read-only v1.5.0 Operator API)."
+            return _cmd
+
+        defense_app.command(cmd_name)(_make_cmd())
+
+
+_register_v150_swarm_cli_commands()
+
+
 @approvals_app.command("list")
 def cmd_approvals_list(
     ctx: typer.Context,

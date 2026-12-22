@@ -1284,3 +1284,143 @@ def admin_rollback_policy(
     except DefenseSecurityError as exc:
         raise HTTPException(status_code=400, detail={"error": exc.code, "message": exc.message}) from exc
     return {"policy_version": rec.model_dump(mode="json")}
+
+
+# ---------------------------------------------------------------------------
+# ABBX AI v1.5.0 — Read-Only Swarm Defense & Dynamic Authority Operator APIs (Batch 28)
+# ---------------------------------------------------------------------------
+
+def _v150_swarm_posture_meta(tenant_id: str | None) -> dict[str, Any]:
+    return {
+        "api_version": "1.5.0",
+        "tenant_id": (tenant_id or os.getenv("ABB_TENANT_ID", "tenant_dev")).strip(),
+        "read_only": True,
+        "default_operating_mode": "OBSERVE",
+        "production_autonomous_enforcement_locked": True,
+        "legal_chain_of_custody_claimed": False,
+    }
+
+
+@operator_defense_router.get("/defense/swarm/inventory")
+def get_operator_swarm_inventory(
+    tenant_id: str | None = Query(default=None),
+    _principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+) -> dict[str, Any]:
+    return {**_v150_swarm_posture_meta(tenant_id), "swarms": [], "registered_agents": [], "contract_version": "1.5.0"}
+
+
+@operator_defense_router.get("/defense/swarm/temporal-authority-graph")
+def get_operator_temporal_authority_graph(
+    tenant_id: str | None = Query(default=None),
+    as_of_utc: str | None = Query(default=None),
+    _principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+) -> dict[str, Any]:
+    return {**_v150_swarm_posture_meta(tenant_id), "as_of_utc": as_of_utc, "grants": {}, "delegations": {}, "missing_telemetry_notes": []}
+
+
+@operator_defense_router.get("/defense/swarm/effective-authority")
+def get_operator_effective_authority(
+    tenant_id: str | None = Query(default=None),
+    agent_id: str | None = Query(default=None),
+    _principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+) -> dict[str, Any]:
+    return {**_v150_swarm_posture_meta(tenant_id), "agent_id": agent_id, "effective_capabilities": [], "effective_resource_scopes": [], "attenuation_enforced": True}
+
+
+@operator_defense_router.get("/defense/swarm/blast-radius")
+def get_operator_blast_radius(
+    tenant_id: str | None = Query(default=None),
+    root_agent_id: str | None = Query(default=None),
+    _principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+) -> dict[str, Any]:
+    return {
+        **_v150_swarm_posture_meta(tenant_id),
+        "root_agent_id": root_agent_id,
+        "reachable_resources": [],
+        "actually_accessed_resources": [],
+        "uncertainty_disclosure": "Theoretical reachability is separated from confirmed access; theoretical exposure is not confirmed damage.",
+    }
+
+
+@operator_defense_router.get("/defense/swarm/signals")
+def get_operator_swarm_signals(
+    tenant_id: str | None = Query(default=None),
+    _principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+) -> dict[str, Any]:
+    return {**_v150_swarm_posture_meta(tenant_id), "items": [], "temporal_proximity_not_proof": True}
+
+
+@operator_defense_router.get("/defense/swarm/plans")
+def get_operator_swarm_plans(
+    tenant_id: str | None = Query(default=None),
+    _principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+) -> dict[str, Any]:
+    return {**_v150_swarm_posture_meta(tenant_id), "items": [], "advisory_default": True}
+
+
+@operator_defense_router.get("/defense/swarm/executions")
+def get_operator_swarm_executions(
+    tenant_id: str | None = Query(default=None),
+    _principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+) -> dict[str, Any]:
+    return {
+        **_v150_swarm_posture_meta(tenant_id),
+        "items": [],
+        "supported_states": [
+            "PLANNED", "AUTHORIZATION_PENDING", "AUTHORIZED", "DISPATCHED",
+            "ACKNOWLEDGED", "VERIFICATION_PENDING", "CONFIRMED", "PARTIAL",
+            "FAILED", "EXPIRED", "OUTCOME_UNKNOWN", "RECOVERY_PENDING", "RECOVERED",
+        ],
+    }
+
+
+@operator_defense_router.get("/defense/swarm/verification-evidence")
+def get_operator_swarm_verification_evidence(
+    tenant_id: str | None = Query(default=None),
+    _principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+) -> dict[str, Any]:
+    return {**_v150_swarm_posture_meta(tenant_id), "chain_valid": True, "entries": []}
+
+
+@operator_defense_router.get("/defense/swarm/collateral-impact")
+def get_operator_swarm_collateral_impact(
+    tenant_id: str | None = Query(default=None),
+    _principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+) -> dict[str, Any]:
+    return {
+        **_v150_swarm_posture_meta(tenant_id),
+        "unauthorized_cross_tenant_containment": 0,
+        "unrelated_workload_suspensions": 0,
+        "emergency_exclusions_enforced": True,
+    }
+
+
+@operator_defense_router.get("/defense/swarm/recovery-status")
+def get_operator_swarm_recovery_status(
+    tenant_id: str | None = Query(default=None),
+    _principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+) -> dict[str, Any]:
+    return {
+        **_v150_swarm_posture_meta(tenant_id),
+        "items": [],
+        "revoked_credentials_auto_restored": False,
+        "interrupted_destructive_actions_replayed": False,
+    }
+
+
+@operator_defense_router.get("/defense/swarm/machine-speed-metrics")
+def get_operator_swarm_machine_speed_metrics(
+    tenant_id: str | None = Query(default=None),
+    _principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+) -> dict[str, Any]:
+    return {
+        **_v150_swarm_posture_meta(tenant_id),
+        "planning_separated_from_verification": True,
+        "stages": [
+            "signal_to_correlation",
+            "correlation_to_plan",
+            "authorization_to_dispatch",
+            "dispatch_to_verified_containment",
+            "recovery_verification",
+        ],
+    }

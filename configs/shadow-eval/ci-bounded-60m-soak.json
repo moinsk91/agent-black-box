@@ -1,0 +1,10 @@
+{
+  "schedule_name": "v150-bounded-60m-ci-shadow-soak",
+  "duration_seconds": 3600.0,
+  "tick_interval_seconds": 10.0,
+  "actions_per_tick": 18,
+  "periodic_summary_interval_seconds": 300.0,
+  "checkpoint_path": "/tmp/abbx_v150_60m_soak_checkpoint.json",
+  "output_report_path": "/tmp/abbx_v150_60m_soak_report.json",
+  "disclosure": "Bounded 60-minute synthetic shadow soak on disposable GitHub Actions runner (simulated_only=true, enforced=false). Not multi-week production telemetry."
+}

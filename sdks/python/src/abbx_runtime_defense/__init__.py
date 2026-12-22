@@ -30,7 +30,42 @@ from .exceptions import (
     PolicyBlockedError,
 )
 
-__version__ = "0.1.0"
+__version__ = "0.3.0"
+SWARM_CONTRACT_VERSION = "1.5.0"
+
+
+def build_swarm_contract_reference(
+    *,
+    contract_kind: str,
+    tenant_id: str,
+    run_id: str,
+    session_id: str,
+    agent_id: str,
+    reference_id: str,
+    evidence_confidence: str = "VERIFIED",
+) -> dict[str, object]:
+    """Build a versioned v1.5.0 read-only swarm contract reference (no privileged containment auth in SDK)."""
+    allowed_kinds = {
+        "swarm_membership",
+        "authority_context",
+        "security_signal_correlation",
+        "containment_plan_ref",
+        "verification_status",
+        "recovery_evidence",
+    }
+    if contract_kind not in allowed_kinds:
+        raise ContractValidationError(f"Unsupported swarm contract_kind '{contract_kind}'.")
+    return {
+        "contract_version": SWARM_CONTRACT_VERSION,
+        "contract_kind": contract_kind,
+        "tenant_id": tenant_id,
+        "run_id": run_id,
+        "session_id": session_id,
+        "agent_id": agent_id,
+        "reference_id": reference_id,
+        "evidence_confidence": evidence_confidence,
+        "sdk_privileged_containment_auth_permitted": False,
+    }
 
 __all__ = [
     "AbbxDefenseError",

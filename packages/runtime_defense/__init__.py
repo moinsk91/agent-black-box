@@ -195,6 +195,54 @@ from .distributed_containment import (
     RegisteredGatewayNode,
     SwarmContainmentPlan,
 )
+from .swarm_contracts import (
+    AgentMembershipContract,
+    DelegationRelationshipContract,
+    EvidenceConfidenceLevel,
+    EvidenceEligibilityDecision,
+    EvidenceEligibilityGate,
+    MAX_CONTRACT_BYTES,
+    SUPPORTED_SWARM_CONTRACT_VERSIONS,
+    SWARM_CONTRACT_VERSION,
+    SwarmContractError,
+    SwarmIdentityContract,
+    SwarmSecuritySignal,
+    canonical_json_str,
+    canonical_sha256,
+    parse_json_reject_duplicate_keys,
+)
+from .authority_intelligence import (
+    AuthorityEventKind,
+    BlastRadiusEstimate,
+    BlastRadiusEstimator,
+    CorrelatedSwarmCluster,
+    RealTimeSwarmCorrelationEngine,
+    TemporalAuthorityEvent,
+    TemporalAuthorityGraph,
+    TransitiveAuthorityResult,
+    TransitiveAuthorityValidator,
+)
+from .swarm_containment_engine import (
+    AgentRestrictionRecord,
+    ContainmentPolicyEngine,
+    ContainmentPolicyError,
+    DelegationCircuitBreaker,
+    DelegationRestriction,
+    DeterministicSwarmPlannerV2,
+    ProtectedToolCircuitBreaker,
+    SelectiveAgentRestrictionController,
+    SwarmContainmentPlanV2,
+    SwarmContainmentPolicy,
+    ToolCircuitRule,
+)
+from .verified_orchestrator import (
+    ContainmentEvidenceEntry,
+    DependencyAwareRecoveryPlanner,
+    DistributedSwarmOrchestrator,
+    ForensicContainmentEvidenceLedger,
+    VerifiedContainmentExecution,
+    VerifiedContainmentState,
+)
 
 __all__ = [
     "ActionEvidenceProvenance",

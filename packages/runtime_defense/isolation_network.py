@@ -623,7 +623,7 @@ class DefaultDenyNetworkEgressManager:
 
 
 class GatewayBoundaryAuthenticator:
-    """HMAC-SHA256 gateway-to-backend authenticator preventing direct bypass & session theft (Batch 12)."""
+    """HMAC-SHA256 gateway-to-backend authenticator preventing direct bypass, replay & session theft (Batch 12 / v1.5.0 Batch 3)."""
 
     def __init__(self, *, shared_secret: str, gateway_id: str = "gw_primary", max_skew_seconds: int = 30) -> None:
         if len(shared_secret.strip()) < 16:
@@ -631,6 +631,14 @@ class GatewayBoundaryAuthenticator:
         self._secret = shared_secret.encode("utf-8")
         self._gateway_id = gateway_id
         self._max_skew = max(5, int(max_skew_seconds))
+        self._replay_lock = RLock()
+        self._seen_nonces: dict[str, int] = {}
+
+    def _evict_expired_nonces(self, now_epoch: int) -> None:
+        cutoff = now_epoch - (self._max_skew * 2)
+        stale = [k for k, ts in self._seen_nonces.items() if ts < cutoff]
+        for k in stale:
+            self._seen_nonces.pop(k, None)
 
     def sign_backend_headers(
         self,
@@ -640,8 +648,26 @@ class GatewayBoundaryAuthenticator:
         session_id: str,
         tool_name: str,
         timestamp_epoch: int | None = None,
+        nonce: str | None = None,
+        request_body_sha256: str | None = None,
     ) -> dict[str, str]:
         ts = str(int(time.time()) if timestamp_epoch is None else int(timestamp_epoch))
+        if nonce is not None or request_body_sha256 is not None:
+            used_nonce = (nonce or secrets.token_hex(12)).strip()
+            body_hash = (request_body_sha256 or "").strip().lower()
+            msg = f"{self._gateway_id}|{tenant_id}|{verified_principal}|{session_id}|{tool_name}|{ts}|{used_nonce}|{body_hash}".encode("utf-8")
+            sig = hmac.new(self._secret, msg, hashlib.sha256).hexdigest()
+            return {
+                "X-ABBX-Gateway-Id": self._gateway_id,
+                "X-ABBX-Tenant-Id": tenant_id,
+                "X-ABBX-Verified-Principal": verified_principal,
+                "X-ABBX-Session-Binding": session_id,
+                "X-ABBX-Tool-Name": tool_name,
+                "X-ABBX-Gateway-Ts": ts,
+                "X-ABBX-Gateway-Nonce": used_nonce,
+                "X-ABBX-Request-Sha256": body_hash,
+                "X-ABBX-Gateway-Auth": sig,
+            }
         msg = f"{self._gateway_id}|{tenant_id}|{verified_principal}|{session_id}|{tool_name}|{ts}".encode("utf-8")
         sig = hmac.new(self._secret, msg, hashlib.sha256).hexdigest()
         return {
@@ -660,6 +686,8 @@ class GatewayBoundaryAuthenticator:
         *,
         expected_tenant_id: str | None = None,
         expected_session_binding: tuple[str, str, str] | None = None,
+        expected_request_body_sha256: str | None = None,
+        require_replay_protection: bool = False,
     ) -> tuple[bool, str]:
         lowered = {k.lower(): v for k, v in headers.items()}
         gw_id = lowered.get("x-abbx-gateway-id", "").strip()
@@ -669,10 +697,13 @@ class GatewayBoundaryAuthenticator:
         tool_name = lowered.get("x-abbx-tool-name", "").strip()
         ts_raw = lowered.get("x-abbx-gateway-ts", "").strip()
         sig = lowered.get("x-abbx-gateway-auth", "").strip()
+        nonce = lowered.get("x-abbx-gateway-nonce", "").strip()
+        body_hash = lowered.get("x-abbx-request-sha256", "").strip().lower()
 
         if not (gw_id and tenant_id and principal and session_id and tool_name and ts_raw and sig):
             return False, "DIRECT_BACKEND_BYPASS_MISSING_GATEWAY_AUTH"
-        # Reject agent-supplied spoofed header mismatch
+        if require_replay_protection and not nonce:
+            return False, "MISSING_GATEWAY_REPLAY_NONCE"
         spoofed_agent = lowered.get("x-agent-id", "").strip()
         if spoofed_agent and spoofed_agent != principal:
             return False, "AGENT_SUPPLIED_IDENTITY_MISMATCH_REJECTED"
@@ -680,12 +711,26 @@ class GatewayBoundaryAuthenticator:
             ts_int = int(ts_raw)
         except ValueError:
             return False, "INVALID_GATEWAY_TIMESTAMP"
-        if abs(int(time.time()) - ts_int) > self._max_skew:
+        now_int = int(time.time())
+        if abs(now_int - ts_int) > self._max_skew:
             return False, "STALE_GATEWAY_AUTH_SIGNATURE"
-        msg = f"{gw_id}|{tenant_id}|{principal}|{session_id}|{tool_name}|{ts_raw}".encode("utf-8")
+        if nonce or body_hash:
+            msg = f"{gw_id}|{tenant_id}|{principal}|{session_id}|{tool_name}|{ts_raw}|{nonce}|{body_hash}".encode("utf-8")
+        else:
+            msg = f"{gw_id}|{tenant_id}|{principal}|{session_id}|{tool_name}|{ts_raw}".encode("utf-8")
         expected_sig = hmac.new(self._secret, msg, hashlib.sha256).hexdigest()
         if not hmac.compare_digest(sig, expected_sig):
             return False, "INVALID_GATEWAY_AUTH_SIGNATURE"
+        if expected_request_body_sha256 is not None:
+            if not body_hash or not hmac.compare_digest(body_hash, expected_request_body_sha256.strip().lower()):
+                return False, "REQUEST_BODY_HASH_MISMATCH"
+        if nonce:
+            replay_key = f"{gw_id}:{tenant_id}:{nonce}"
+            with self._replay_lock:
+                self._evict_expired_nonces(now_int)
+                if replay_key in self._seen_nonces:
+                    return False, "GATEWAY_NONCE_REPLAY_DETECTED"
+                self._seen_nonces[replay_key] = now_int
         if expected_tenant_id and tenant_id != expected_tenant_id:
             return False, "CROSS_TENANT_BACKEND_ACCESS_DENIED"
         if expected_session_binding is not None:

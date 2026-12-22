@@ -582,6 +582,10 @@ class AbbxClient:
         self.require_v130_gateway_api("abbx defense shadow-reports")
         return self._get_json(f"{self._config.base_url}/operator/v1/defense/shadow-evaluations")
 
+    def get_swarm_defense_endpoint(self, suffix: str, *, tenant_id: str | None = None) -> dict[str, Any]:
+        params = {"tenant_id": tenant_id} if tenant_id else None
+        return self._get_json(f"{self._config.base_url}/operator/v1/defense/swarm/{suffix}", params=params)
+
     def _operator_paginated_get(
         self,
         path: str,
