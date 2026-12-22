@@ -918,7 +918,7 @@ def operator_distributed_containment_status(
 
 @operator_defense_router.get("/defense/shadow-summary")
 def operator_shadow_evaluation_summary(
-    harness: Any = Depends(get_shadow_harness),
+    harness: Any = Depends(get_shadow_evaluation_harness),
     principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
 ) -> dict[str, Any]:
     try:

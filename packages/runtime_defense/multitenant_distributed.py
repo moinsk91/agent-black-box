@@ -249,7 +249,9 @@ class PostgresGenerationBackend:
                     (tenant_id, scope_name),
                 )
                 row = cur.fetchone()
-                return int(row[0]) if row else 1
+                if not row:
+                    return 1
+                return int(row["generation"] if isinstance(row, dict) else row[0])
 
     def bump_generation(self, tenant_id: str, scope_name: str, instance_id: str) -> int:
         with self._pool.connection() as conn:
@@ -267,7 +269,8 @@ class PostgresGenerationBackend:
                     """,
                     (tenant_id, scope_name, instance_id),
                 )
-                gen = int(cur.fetchone()[0])
+                row = cur.fetchone()
+                gen = int(row["generation"] if isinstance(row, dict) else row[0])
                 payload = json.dumps({"tenant_id": tenant_id, "scope_name": scope_name, "generation": gen})
                 cur.execute("SELECT pg_notify('abbx_cache_invalidation', %s)", (payload,))
             conn.commit()
@@ -457,7 +460,8 @@ class SharedDistributedRateLimiter:
                             """,
                             (tenant_id, identity_key, endpoint_group, window_start),
                         )
-                        count = int(cur.fetchone()[0])
+                        row = cur.fetchone()
+                        count = int(row["request_count"] if isinstance(row, dict) else row[0])
                     conn.commit()
             except Exception:
                 with self._lock:
