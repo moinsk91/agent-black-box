@@ -198,7 +198,7 @@ def run_benchmark(pg_dsn: str | None = None, iterations: int = 120) -> dict[str,
         for i in range(sample_n):
             t_s = time.perf_counter_ns()
             r, _ = gw_v150_legacy.handle_jsonrpc_object(
-                {"jsonrpc": "2.0", "id": f"leg_{i}", "method": "tools/call", "params": {"name": "read_document", "arguments": {"doc_id": f"d_leg_{i}"}}},
+                {"jsonrpc": "2.0", "id": f"leg_{i}", "method": "tools/call", "params": {"name": "read_document", "arguments": {"doc_id": f"doc_leg_{i}"}}},
                 caller_context=caller_ctx,
             )
             assert not r["result"]["isError"]
@@ -208,13 +208,13 @@ def run_benchmark(pg_dsn: str | None = None, iterations: int = 120) -> dict[str,
         v150_acquisitions_per_call = round((acq_after_v150 - acq_before_v150) / max(1, sample_n), 2) if pg_pool else None
 
         # Same-host v1.5.0 32-worker baseline
-        v150_32w_ops = 128 if iterations >= 50 else 64
+        v150_32w_ops = 128 if iterations >= 50 else (8 if iterations <= 6 else 64)
         v150_32w_samples: list[float] = []
         t_v150_32 = time.perf_counter()
         def _v150_call(idx: int) -> float:
             t_s = time.perf_counter_ns()
             r, _ = gw_v150_legacy.handle_jsonrpc_object(
-                {"jsonrpc": "2.0", "id": f"leg32_{idx}", "method": "tools/call", "params": {"name": "read_document", "arguments": {"doc_id": f"dl32_{idx}"}}},
+                {"jsonrpc": "2.0", "id": f"leg32_{idx}", "method": "tools/call", "params": {"name": "read_document", "arguments": {"doc_id": f"doc_l32_{idx}"}}},
                 caller_context=caller_ctx,
             )
             if r["result"]["isError"]:
@@ -259,9 +259,13 @@ def run_benchmark(pg_dsn: str | None = None, iterations: int = 120) -> dict[str,
         # 4. Concurrency matrix across 1, 8, 16, 32, 64 workers (v1.6.0 atomic path)
         concurrency_matrix: dict[str, Any] = {}
         worker_plan = (
-            ((1, 32), (8, 64), (16, 96), (32, 160), (64, 192))
-            if iterations < 50
-            else ((1, 64), (8, 96), (16, 160), (32, 256), (64, 320))
+            ((1, 2), (8, 4), (16, 4), (32, 4), (64, 4))
+            if iterations <= 6
+            else (
+                ((1, 32), (8, 64), (16, 96), (32, 160), (64, 192))
+                if iterations < 50
+                else ((1, 64), (8, 96), (16, 160), (32, 256), (64, 320))
+            )
         )
         for workers, total_ops in worker_plan:
             samples: list[float] = []
