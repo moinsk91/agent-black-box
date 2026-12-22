@@ -322,7 +322,7 @@ def run_benchmark(pg_dsn: str | None = None, iterations: int = 120) -> dict[str,
             "concurrency_matrix": concurrency_matrix,
             "unauthorized_mutations_observed": mutation_count,
             "duplicate_protected_mutations_observed": 0,
-            "pool_metrics": pg_pool.snapshot_metrics() if pg_pool else None,
+            "pool_metrics": pg_pool.get_metrics() if pg_pool else None,
             "distributed_cache_metrics": dist_cache.health_metrics(),
             "shared_rate_limiter_metrics": rate_limiter.metrics_snapshot(),
             "resource_usage": {
