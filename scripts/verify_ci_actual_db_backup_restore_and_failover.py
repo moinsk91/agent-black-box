@@ -175,7 +175,7 @@ def main() -> int:
         ev_legacy = SecurityEvent.model_validate({
             "schema_version": "0.1",
             "event_id": "evt_dr_legacy_v100_01",
-            "event_type": "agent.input.received",
+            "event_type": "agent.started",
             "timestamp": (now_utc - timedelta(minutes=5)).isoformat(),
             "execution": {"run_id": "run_dr_v170_001", "task_id": "task_dr_1"},
             "actor": {"agent_instance_id": "agent_fin_01", "agent_definition_id": "finance_assistant"},
@@ -208,11 +208,11 @@ def main() -> int:
         ev_second = SecurityEvent.model_validate({
             "schema_version": "0.1",
             "event_id": "evt_dr_tool_v170_02",
-            "event_type": "tool.call.completed",
+            "event_type": "action.requested",
             "timestamp": (now_utc - timedelta(minutes=2)).isoformat(),
             "execution": {"run_id": "run_dr_v170_001", "task_id": "task_dr_1"},
             "actor": {"agent_instance_id": "agent_fin_01", "agent_definition_id": "finance_assistant"},
-            "action": {"tool_name": "accounting.delete_invoice", "operation": "delete", "resource_id": "invoice_7281"},
+            "action": {"verb": "delete", "resource_type": "invoice", "resource_id": "invoice_7281"},
             "evidence": {"source": "mcp_gateway", "evidence_class": "CORROBORATED", "integrity": "verified", "confidence": 1.0},
         })
         ev_store_src.save(ev_second)
@@ -344,12 +344,11 @@ def main() -> int:
         _wait_neo4j(f"bolt://127.0.0.1:{neo_src_port}", "neo4j", neo_pass)
         neo_store_src = Neo4jGraphStore(f"bolt://127.0.0.1:{neo_src_port}", "neo4j", neo_pass)
         proj = GraphProjection(
-            run_id="run_dr_v170_001",
             nodes=(
-                GraphNode(key="agent:agent_fin_01", node_type=NodeType.AGENT_INSTANCE, display_name="Finance Agent 01", properties={"tenant_id": "tenant_alpha"}),
-                GraphNode(key="tool:exec_dr_01", node_type=NodeType.TOOL_EXECUTION, display_name="delete_invoice", properties={"tool_name": "accounting.delete_invoice", "tenant_id": "tenant_alpha"}),
+                GraphNode(key="agent:agent_fin_01", node_type=NodeType.AGENT, display_name="Finance Agent 01", properties={"tenant_id": "tenant_alpha"}),
+                GraphNode(key="tool:exec_dr_01", node_type=NodeType.TOOL, display_name="delete_invoice", properties={"tool_name": "accounting.delete_invoice", "tenant_id": "tenant_alpha"}),
                 GraphNode(key="resource:invoice_7281", node_type=NodeType.RESOURCE, display_name="Invoice 7281", properties={"resource_id": "invoice_7281", "tenant_id": "tenant_alpha"}),
-                GraphNode(key="state:invoice_7281:deleted", node_type=NodeType.RESOURCE_STATE, display_name="Invoice 7281 Deleted", properties={"resource_id": "invoice_7281", "tenant_id": "tenant_alpha"}),
+                GraphNode(key="state:invoice_7281:deleted", node_type=NodeType.STATE_CHANGE, display_name="Invoice 7281 Deleted", properties={"resource_id": "invoice_7281", "tenant_id": "tenant_alpha"}),
             ),
             edges=(
                 GraphEdge(source="agent:agent_fin_01", target="tool:exec_dr_01", edge_type=EdgeType.INVOKED, run_id="run_dr_v170_001", event_id="evt_dr_tool_v170_02", evidence_class="CORROBORATED", confidence=1.0, integrity="verified"),
