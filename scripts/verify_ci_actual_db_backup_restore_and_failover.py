@@ -362,6 +362,23 @@ def main() -> int:
         neo_store_src.close()
         src_pool.close()
 
+        checked_tables = (
+            "security_events",
+            "abb_defense_policies",
+            "abb_defense_policy_versions",
+            "abb_authority_grants",
+            "abb_defense_decisions",
+            "abb_execution_journal",
+            "abb_execution_outbox",
+            "abb_durable_swarm_restrictions",
+            "abb_signed_evidence_checkpoints",
+        )
+        source_counts: dict[str, int] = {}
+        with psycopg.connect(src_dsn) as conn, conn.cursor() as cur:
+            for tbl in checked_tables:
+                cur.execute(f"SELECT COUNT(*) FROM {tbl}")  # noqa: S608
+                source_counts[tbl] = int(cur.fetchone()[0])
+
         # -------------------------------------------------------------------
         # BATCH 14: Actual pg_dump + pg_restore AND neo4j-admin dump + load
         # -------------------------------------------------------------------
@@ -434,17 +451,7 @@ def main() -> int:
         dst_dsn = f"dbname=agent_black_box_restored user=agentbb password={pg_pass} host=127.0.0.1 port={pg_dst_port}"
         restored_counts: dict[str, int] = {}
         with psycopg.connect(dst_dsn) as conn, conn.cursor() as cur:
-            for tbl in (
-                "security_events",
-                "abb_defense_policies",
-                "abb_defense_policy_versions",
-                "abb_authority_grants",
-                "abb_defense_decisions",
-                "abb_execution_journal",
-                "abb_execution_outbox",
-                "abb_durable_swarm_restrictions",
-                "abb_signed_evidence_checkpoints",
-            ):
+            for tbl in checked_tables:
                 cur.execute(f"SELECT COUNT(*) FROM {tbl}")  # noqa: S608
                 restored_counts[tbl] = int(cur.fetchone()[0])
             cur.execute("SELECT tenant_id, head_hash_sha256, signature_hex FROM abb_signed_evidence_checkpoints LIMIT 1")
@@ -454,10 +461,11 @@ def main() -> int:
             assert cp_row[1] == signed_cp["head_hash_sha256"]
             assert cp_row[2] == signed_cp["signature_hex"]
 
+        assert restored_counts == source_counts, f"Restored counts {restored_counts} != source {source_counts}"
         assert restored_counts["security_events"] == 2
         assert restored_counts["abb_defense_policies"] >= 1
-        assert restored_counts["abb_authority_grants"] == 1
-        assert restored_counts["abb_defense_decisions"] == 1
+        assert restored_counts["abb_authority_grants"] >= 1
+        assert restored_counts["abb_defense_decisions"] >= 1
         assert restored_counts["abb_execution_journal"] == 1
         assert restored_counts["abb_durable_swarm_restrictions"] == 1
         assert restored_counts["abb_signed_evidence_checkpoints"] == 1
