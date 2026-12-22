@@ -1,4 +1,5 @@
-FROM nginx@sha256:0985e772fb9f729e6fa0980da05fca5d9c468e870eed43071545afa9d2e27d94
+# Pinned official library/nginx:stable-alpine (1.30.9, published 2026-12-21; remediates 5 CRITICAL and 4 HIGH nginx 1.30.5 advisories)
+FROM nginx@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
 
 RUN apk upgrade --no-cache
 

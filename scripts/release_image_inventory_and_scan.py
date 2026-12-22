@@ -25,7 +25,7 @@ import time
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
-TRIVY_IMAGE = "ghcr.io/aquasecurity/trivy:0.58.2"
+TRIVY_IMAGE = "ghcr.io/aquasecurity/trivy:0.77.0"
 COMPOSE_SETS = {  # production file is an OVERLAY: it must be combined with the base file
     "docker-compose.yml": ["docker-compose.yml"],
     "docker-compose.yml+docker-compose.production.yml": ["docker-compose.yml", "docker-compose.production.yml"],
