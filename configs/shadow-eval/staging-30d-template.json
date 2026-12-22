@@ -1,0 +1,16 @@
+{
+  "schedule_name": "optional-30d-staging-shadow-evaluation",
+  "operating_mode": "SHADOW",
+  "execution_authorized_by_default": false,
+  "requires_separate_founder_authorization": true,
+  "duration_seconds": 2592000,
+  "interval_seconds": 60.0,
+  "cases_per_tick": 18,
+  "checkpoint_every_ticks": 10,
+  "checkpoint_path": "artifacts/shadow-eval/staging-30d-checkpoint.json",
+  "report_output_path": "artifacts/shadow-eval/staging-30d-report.json",
+  "disclosures": [
+    "TEMPLATE ONLY: Not executed automatically in CI or local release validation.",
+    "SHADOW mode records counterfactual simulated decisions without blocking or mutating downstream actions."
+  ]
+}

@@ -257,6 +257,18 @@ from .production_hardening_v160 import (
     SignedEvidenceCheckpointLedger,
     TenantResourceQuotaBackpressure,
 )
+from .final_validation_v170 import (
+    BrowserApprovalCsrfGuard,
+    HeldOutShadowFixture,
+    REJECTED_SHARED_TOPOLOGIES,
+    RuntimeSwarmDefenseRegistry,
+    SUPPORTED_DEPLOYMENT_TOPOLOGIES,
+    TenantTopologyIsolationGuard,
+    build_canonical_phase1_to_4_matrix,
+    build_held_out_shadow_dataset,
+    evaluate_held_out_shadow_dataset,
+    validate_enterprise_identity_adapter_contracts,
+)
 
 __all__ = [
     "ActionEvidenceProvenance",

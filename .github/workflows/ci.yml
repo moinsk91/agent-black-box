@@ -9,6 +9,7 @@ on:
       - feature/v1.4.0-distributed-runtime-defense
       - feature/v1.5.0-machine-speed-swarm-containment
       - feature/v1.6.0-production-hardening
+      - feature/v1.7.0-final-security-validation
   pull_request:
   workflow_dispatch:
 permissions:

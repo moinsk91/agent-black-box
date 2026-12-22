@@ -7,9 +7,10 @@ from typing import Any
 from urllib.parse import quote
 
 import httpx
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 
 from packages.internal_auth import internal_request_headers
+from packages.runtime_defense import ProductionHardeningError, TenantTopologyIsolationGuard
 from packages.runtime_security import internal_httpx_verify
 
 from .dependencies import check_neo4j, check_postgres, get_event_store
@@ -76,7 +77,25 @@ SWARM_ASSESSMENT_ENDPOINTS: tuple[tuple[str, str], ...] = (
     ("cross_signal_attack_qualification", "cross-signal-attack-qualification"),
 )
 
-router = APIRouter(prefix="/operator/v1", tags=["operator-v1"])
+def _enforce_operator_tenant_boundary(request: Request) -> str:
+    try:
+        return TenantTopologyIsolationGuard.authorize_request_tenant(
+            request.query_params.get("tenant_id")
+        )
+    except ProductionHardeningError as exc:
+        status_code = 403 if exc.code == "cross_tenant_access_denied" else 503
+        raise OperatorAPIError(
+            status_code=status_code,
+            code=exc.code,
+            message=exc.message,
+        ) from exc
+
+
+router = APIRouter(
+    prefix="/operator/v1",
+    tags=["operator-v1"],
+    dependencies=[Depends(_enforce_operator_tenant_boundary)],
+)
 
 
 def get_operator_upstream_transport() -> httpx.BaseTransport | None:

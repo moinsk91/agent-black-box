@@ -1,20 +1,21 @@
-# ABBX AI — Agent Black Box (`v1.4.0-dev` Enterprise Identity, Runtime Isolation & Distributed Defense Branch)
+# ABBX AI — Agent Black Box (`v1.7.0-dev` Final Security Validation & Unified `v2.0.0-rc1` Evaluation Candidate)
 
 [![Clean-host validation](https://github.com/moinsk91/agent-black-box/actions/workflows/ci.yml/badge.svg)](https://github.com/moinsk91/agent-black-box/actions/workflows/ci.yml)
 [![ABBX CLI Multi-OS Validation](https://github.com/moinsk91/agent-black-box/actions/workflows/cli-ci.yml/badge.svg)](https://github.com/moinsk91/agent-black-box/actions/workflows/cli-ci.yml)
-[![Runtime Defense v1.4.0 Validation](https://github.com/moinsk91/agent-black-box/actions/workflows/runtime-defense-ci.yml/badge.svg)](https://github.com/moinsk91/agent-black-box/actions/workflows/runtime-defense-ci.yml)
+[![Runtime Defense v1.7.0 Final Security Validation](https://github.com/moinsk91/agent-black-box/actions/workflows/runtime-defense-ci.yml/badge.svg)](https://github.com/moinsk91/agent-black-box/actions/workflows/runtime-defense-ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-**Open-source AI agent security forensics, causal observability, cooperative Generic MCP Security Gateway, Python & TypeScript Runtime Defense SDKs (`v0.2.0`), multi-tenant RBAC, distributed authority cache & shared rate limiting, mock-validated enterprise identity adapters, disposable container/network isolation, and multi-agent incident investigation by [ABBX AI](https://abbxai.com) (Syntral Technologies LLC).**
+**Open-source AI agent security forensics, causal observability, cooperative Generic MCP Security Gateway, Python & TypeScript Runtime Defense SDKs (`v0.5.0`), ABBX CLI (`v0.8.0`), temporal authority & blast-radius intelligence, controlled synthetic swarm containment, and multi-agent incident investigation by [ABBX AI](https://abbxai.com) (Syntral Technologies LLC).**
 
-Official Website: [https://abbxai.com](https://abbxai.com) · Stable Release: [`v1.0.0`](https://github.com/moinsk91/agent-black-box/releases/tag/v1.0.0) · v1.4.0 Distributed Defense Architecture (12 Mermaid Diagrams): [`docs/architecture/DISTRIBUTED_RUNTIME_DEFENSE_V140.md`](docs/architecture/DISTRIBUTED_RUNTIME_DEFENSE_V140.md) · v1.3.0 Gateway & SDK Architecture: [`docs/architecture/RUNTIME_DEFENSE_V130_GATEWAY_AND_SDKS.md`](docs/architecture/RUNTIME_DEFENSE_V130_GATEWAY_AND_SDKS.md) · Developer Integration Guide: [`docs/DEVELOPER_INTEGRATION_AND_SDK_GUIDE.md`](docs/DEVELOPER_INTEGRATION_AND_SDK_GUIDE.md) · License: [Apache License 2.0](LICENSE)
+Official Website: [https://abbxai.com](https://abbxai.com) · Stable Release: [`v1.0.0`](https://github.com/moinsk91/agent-black-box/releases/tag/v1.0.0) · Unified `v2.0.0-rc1` Capability, Upgrade & DR Matrix: [`docs/UNIFIED_V200_RC1_CAPABILITY_AND_BOUNDARY_MATRIX.md`](docs/UNIFIED_V200_RC1_CAPABILITY_AND_BOUNDARY_MATRIX.md) · External Security Review Package: [`docs/EXTERNAL_SECURITY_REVIEW_PACKAGE.md`](docs/EXTERNAL_SECURITY_REVIEW_PACKAGE.md) · Distributed Defense Architecture: [`docs/architecture/DISTRIBUTED_RUNTIME_DEFENSE_V140.md`](docs/architecture/DISTRIBUTED_RUNTIME_DEFENSE_V140.md) · License: [Apache License 2.0](LICENSE)
 
-**Agent Black Box** records structured security telemetry across multi-agent delegations, Model Context Protocol (MCP) tool calls, untrusted external inputs, and backend state mutations—projecting them into a **Neo4j causal & authority graph**, evaluating deterministic **security detections**, correlating **incidents**, and exposing both an interactive **Next.js investigation console** and the read-only **ABBX CLI (`abbx`)** backed by the dedicated **Operator API (`/operator/v1/*`)**.
+**Agent Black Box** records structured security telemetry across multi-agent delegations, Model Context Protocol (MCP) tool calls, untrusted external inputs, and backend state mutations—projecting them into a **Neo4j causal & authority graph**, evaluating deterministic **security detections**, correlating **incidents**, and exposing both an interactive **Next.js investigation console** and the read-only **ABBX CLI (`abbx v0.8.0`)** backed by the dedicated **65-endpoint Operator API (`/operator/v1/*`)**.
 
 > **Important Release & Safety Disclosures:**
-> - **Open-Source Software vs. Enterprise Production Guarantees:** Agent Black Box is an open-source security forensics and observability platform for self-hosted evaluation, security engineering, and controlled deployments. It does **not** claim enterprise compliance certifications or multi-tenant isolation guarantees (see [SECURITY.md](SECURITY.md)).
-> - **Observation-Only Default:** Default operation is strictly **observation-only** (`ABB_CONTAINMENT_DEFAULT_MODE=observe`, `MCP_CONTAINMENT_MODE=disabled`). Agent Black Box does **not** claim autonomous attack prevention, universal agent interception, or guaranteed threat blocking.
-> - **Synthetic Demonstrations:** Bundled demos (`Invoice 7281` and `run_swarm_demo_001`) and screenshots use **synthetic demonstration data**, never real customer incidents.
+> - **Evaluation Software vs. Enterprise Production Guarantees:** Agent Black Box is an open-source security forensics and cooperative runtime defense evaluation platform. It does **not** claim independent external security audit completion, enterprise compliance certifications, zero false positives in production, or shared-database multi-tenant isolation (`ABB_DEPLOYMENT_TOPOLOGY=shared_multi_tenant` is explicitly rejected; deploy isolated per-tenant stacks — see [SECURITY.md](SECURITY.md)).
+> - **Observation-Only Default & Locked Production Enforcement:** Default operation is strictly **observation-only** (`OBSERVE`). `SHADOW` mode records non-interfering counterfactual policy simulations. Production autonomous enforcement is **permanently locked** across all production profiles (`APP_ENV`, `ABB_DEPLOYMENT_PROFILE`, `ABB_PRODUCTION_LOCK_SEAL`) with no unlock flag.
+> - **Cooperative Integration Boundary:** Runtime defense protects **only** explicitly integrated cooperative MCP servers and SDK-wrapped tools. Unmanaged agents, unintegrated tools, and direct backend bypasses outside the documented topology are not protected.
+> - **Synthetic Demonstrations & Mock Identity Adapters:** Bundled demos (`Invoice 7281` and `run_swarm_demo_001`) use synthetic data. Microsoft Entra ID, Okta, and Cloudflare Access identity containment adapters are validated against local contract mocks only (not live enterprise tenants).
 
 ---
 
@@ -57,7 +58,7 @@ flowchart TD
     API -->|"api-operator Read-Only Identity"| IncidentEngine
     API -->|"api-operator Read-Only Identity"| SwarmEngine
     Dashboard["Next.js Investigation Console (:3000)"] -->|"Dashboard & /operator/v1 Proxy"| API
-    CLI["ABBX CLI (abbx v0.2.0)"] -->|"X-ABBX-Operator-Token (/operator/v1/*)"| Dashboard
+    CLI["ABBX CLI (abbx v0.8.0)"] -->|"X-ABBX-Operator-Token (/operator/v1/*)"| Dashboard
 ```
 
 ### 2. Event Ingestion Pipeline

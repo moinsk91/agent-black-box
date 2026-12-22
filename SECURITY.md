@@ -2,10 +2,11 @@
 
 ## Supported Scope & Release Boundaries
 
-Agent Black Box (ABBX AI) `v1.0.0` is an open-source, **self-hosted, local-first security forensics and causal observability platform** for autonomous AI agents.
+Agent Black Box (ABBX AI) (`v1.0.0` stable; `v1.7.0` / `v2.0.0-rc1` evaluation candidate) is an open-source, **self-hosted security forensics, causal observability, and cooperative MCP runtime defense evaluation platform** for AI agent systems.
 
-- **Stable Open-Source Release vs. Production Guarantees:** `v1.0.0` is a stable open-source software release. It does **not** claim enterprise security certification, guaranteed threat prevention, or autonomous containment.
-- **Observation-Only Default:** Automatic containment/blocking is disabled by default (`ABB_CONTAINMENT_DEFAULT_MODE=observe`, `MCP_CONTAINMENT_MODE=disabled`).
+- **Open-Source Evaluation Software vs. Production Guarantees:** Internal automated tests and AI-assisted source reviews do **not** replace an independent external security assessment (`Gate G13`), enterprise compliance certification, or guaranteed attack prevention.
+- **Observation-Only Default (`OBSERVE`):** Default operation is strictly observation-only (`ABB_CONTAINMENT_DEFAULT_MODE=observe`, `ABB_RUNTIME_DEFENSE_DEFAULT_MODE=observe`). `SHADOW` mode records non-interfering counterfactual simulations without blocking downstream tools.
+- **Permanently Locked Production Enforcement:** Production autonomous enforcement and synthetic active containment are permanently locked across `APP_ENV`, `ABB_DEPLOYMENT_PROFILE`, and `ABB_PRODUCTION_LOCK_SEAL` with **no unlock flag**. Note the administrator trust boundary: a host root/container administrator who modifies source code or replaces container images operates outside software-level configuration guards.
 - **Local-Only Default Bindings:** All services in `docker-compose.yml` bind exclusively to `127.0.0.1` by default.
 
 ## Reporting a Vulnerability
@@ -13,15 +14,14 @@ Agent Black Box (ABBX AI) `v1.0.0` is an open-source, **self-hosted, local-first
 If you discover a security vulnerability in Agent Black Box:
 
 1. **Do not open a public GitHub issue.**
-2. Report the issue privately via GitHub Security Advisories on `https://github.com/moinsk91/agent-black-box/security/advisories/new`.
-3. Include a clear description, affected component/file paths, reproduction steps, and impact assessment.
+2. Report the issue privately via GitHub Security Advisories: `https://github.com/moinsk91/agent-black-box/security/advisories/new`.
+3. Include affected component/file paths, reproduction steps, and impact assessment.
 
-We will acknowledge receipt and coordinate remediation and disclosure.
+## Mandatory Security Boundaries & Known Limitations
 
-## Built-In Security Boundaries & Limitations
-
-- **Single-Tenant by Design (Current Release):** `run_id` and `resource_id` queries are not isolated across multiple untrusted tenants. Do not expose a single instance to multiple untrusted organizations without adding an authenticated multi-tenant isolation layer.
-- **Ingress Authentication Required Before Network Exposure:** `apps/dashboard` has no built-in user login UI. Do not bind port `3000` to `0.0.0.0` or the public internet. Use the fail-closed reverse-proxy overlay (`docker-compose.production.yml` + `infrastructure/ingress/nginx.conf`, which defaults to `return 401;`) behind an authenticated identity proxy (e.g., OIDC / Cloudflare Access JWT verification via `packages/cloudflare_access.py`).
-- **Internal Service Tokens:** Service-to-service APIs require `X-AgentBB-Service-Token`, and collector ingestion requires `X-AgentBB-Collector-Token`. Always replace development placeholders in `.env` with unique random 32+ byte tokens before any shared deployment (`python3 scripts/generate_local_secrets.py`).
-- **Observation-Only Default:** Automatic containment/blocking is disabled by default (`ABB_CONTAINMENT_DEFAULT_MODE=observe`, `MCP_CONTAINMENT_MODE=disabled`).
-- **Secret Scanning:** A repository `.gitleaks.toml` guardrail is included; run `gitleaks dir . --config .gitleaks.toml --redact` in CI and local workflows.
+- **Isolated Per-Tenant Topology Required (`Shared Multi-Tenant = NO-GO`):** While runtime defense tables carry `tenant_id`, the legacy Neo4j causal graph (`CREATE CONSTRAINT abb_entity_key ... FOR (n:Entity) REQUIRE n.entity_key IS UNIQUE`) and SQLite detection/incident stores are single-tenant per database. `TenantTopologyIsolationGuard` explicitly rejects `ABB_DEPLOYMENT_TOPOLOGY=shared_multi_tenant` (`HTTP 503`) and cross-tenant query parameters (`HTTP 403`). Deploy isolated per-tenant stacks.
+- **Cooperative MCP Integration Boundary:** `GenericMcpSecurityGateway` and the Python/TypeScript SDKs protect **only** explicitly integrated cooperative MCP servers and tools where direct backend network bypass is restricted. Unmanaged agents and unintegrated third-party tools are outside the enforcement boundary.
+- **Authorization Linearization & In-Flight Operations:** Authority grant revocation and execution lease consumption linearize at `atomic_lease_consumption_and_journal_start_tx`. Operations already executing downstream when a grant is revoked cannot be retroactively prevented.
+- **Forensic Evidence & Signed Checkpoints:** Hash-chained containment ledgers and HMAC-signed checkpoints detect post-recording tampering assuming the signing key (`SecretKeyRotationManager`) remains uncompromised outside the database. Checksums and HMAC checkpoints do **not** constitute legal chain-of-custody certification.
+- **Enterprise Identity Adapters:** Microsoft Entra ID, Okta, and Cloudflare Access containment adapters are validated against local contract mocks only (`externally_validated = False`). Token propagation delays (e.g., non-CAE JWT expiry windows) remain governed by upstream IdP semantics.
+- **Ingress Authentication & TLS Required Before Remote Exposure:** Never expose port `3000` or internal service ports (`8000`, `8400`–`8900`, `5432`, `7687`) directly to untrusted networks. Place the stack behind TLS and verified edge authentication (e.g., `packages/cloudflare_access.py` RS256 JWKS verification).

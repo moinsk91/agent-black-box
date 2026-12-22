@@ -13,11 +13,14 @@ from packages.runtime_defense import (
     OidcHumanApproverVerifier,
     OperatingMode,
     PostgresRuntimeDefenseStore,
+    ProductionEnforcementLockGuard,
     RuntimeDefenseCoordinator,
+    RuntimeSwarmDefenseRegistry,
     SensitiveToolTier,
     ShadowEvaluationHarness,
     SyntheticSignedAgentIdentityProvider,
     SyntheticWorkerRuntimeIsolationAdapter,
+    TenantTopologyIsolationGuard,
     TrustedMcpToolRegistry,
 )
 
@@ -51,6 +54,8 @@ def _shared_defense_pg_pool() -> DefenseConnectionPool | None:
 
 @lru_cache
 def _default_defense_coordinator() -> RuntimeDefenseCoordinator:
+    ProductionEnforcementLockGuard.validate_startup_posture()
+    TenantTopologyIsolationGuard.validate_deployment_topology()
     backend = os.getenv("ABB_DEFENSE_STORE_BACKEND", "postgres").strip().lower()
     raw_mode = os.getenv("ABB_RUNTIME_DEFENSE_DEFAULT_MODE", "observe").strip().upper()
     mode = OperatingMode(raw_mode)
@@ -192,6 +197,11 @@ def get_shadow_evaluation_harness() -> ShadowEvaluationHarness:
         _default_defense_coordinator(),
         pg_pool=_shared_defense_pg_pool(),
     )
+
+
+@lru_cache
+def get_runtime_swarm_defense_registry() -> RuntimeSwarmDefenseRegistry:
+    return RuntimeSwarmDefenseRegistry(pg_pool=_shared_defense_pg_pool())
 
 
 def check_postgres() -> bool:

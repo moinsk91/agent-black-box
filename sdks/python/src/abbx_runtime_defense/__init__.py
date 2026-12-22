@@ -30,9 +30,27 @@ from .exceptions import (
     PolicyBlockedError,
 )
 
-__version__ = "0.4.0"
-SWARM_CONTRACT_VERSION = "1.5.0"
-SUPPORTED_CONTRACT_VERSIONS: tuple[str, ...] = ("1.3", "1.4.0", "1.5.0", "1.6.0")
+__version__ = "0.5.0"
+SWARM_CONTRACT_VERSION = "1.7.0"
+SUPPORTED_CONTRACT_VERSIONS: tuple[str, ...] = ("1.3", "1.4.0", "1.5.0", "1.6.0", "1.7.0")
+
+
+def parse_contract_json_strict(raw_json: str) -> dict[str, object]:
+    """Parse contract JSON rejecting duplicate keys and non-object roots (v0.5.0 Batch 26)."""
+    import json
+
+    def _no_dupes(pairs: list[tuple[str, object]]) -> dict[str, object]:
+        out: dict[str, object] = {}
+        for k, v in pairs:
+            if k in out:
+                raise ContractValidationError(f"Duplicate JSON key '{k}' rejected in SDK contract.")
+            out[k] = v
+        return out
+
+    parsed = json.loads(raw_json, object_pairs_hook=_no_dupes)
+    if not isinstance(parsed, dict):
+        raise ContractValidationError("SDK contract JSON root must be an object.")
+    return parsed
 
 
 def negotiate_contract_version(requested: str) -> str:

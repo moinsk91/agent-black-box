@@ -101,7 +101,9 @@ class ProductionEnforcementBlockedError(RuntimeError):
 
 
 def _is_production_env() -> bool:
-    return os.getenv("APP_ENV", "development").strip().lower() == "production"
+    from .production_hardening_v160 import ProductionEnforcementLockGuard
+
+    return ProductionEnforcementLockGuard.is_production_profile()
 
 
 def _utc(dt: datetime | None = None) -> datetime:

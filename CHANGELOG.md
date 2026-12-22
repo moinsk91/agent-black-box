@@ -4,6 +4,29 @@ All notable public changes to **Agent Black Box (ABBX AI)** are documented in th
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.7.0-dev / v2.0.0-rc1-candidate] — 2026-12-22 (`feature/v1.7.0-final-security-validation` — Final Security Validation, Operational Assurance & Unified `v2.0.0-rc1` Evaluation Candidate)
+
+### Security & Reliability Remediations
+- **Unified Multi-Signal Production Enforcement Separation (`packages/runtime_security.py`, `packages/runtime_defense/{production_hardening_v160,coordinator,verified_orchestrator}.py`, `services/mcp-security-gateway`):** Unified production detection across `APP_ENV`, `ABB_DEPLOYMENT_PROFILE`, and `ABB_PRODUCTION_LOCK_SEAL`; aligned `ABB_RUNTIME_DEFENSE_DEFAULT_MODE` + `ABB_CONTAINMENT_DEFAULT_MODE` and `ABB_ENABLE_TEST_DEFENSE_ADMIN` + `ABB_ENABLE_ISOLATED_TEST_ADMIN` startup guards; blocked all swarm containment execution (`automatic_machine_speed` true and false) in production profiles.
+- **Tenant Topology Isolation Guard & Legacy Neo4j Boundary Enforcement (`packages/runtime_defense/final_validation_v170.py`, `apps/api/app/{operator_api,defense_api}.py`):** Explicitly rejects unsupported shared-database multi-tenant configurations (`ABB_DEPLOYMENT_TOPOLOGY=shared_multi_tenant` -> HTTP 503) and cross-tenant query parameters (`HTTP 403 cross_tenant_access_denied`), requiring isolated per-tenant deployments due to legacy single-tenant Neo4j `:Entity` uniqueness constraints.
+- **Eliminated Duplicate Operator Route & Connected Live Swarm/Ops State (`apps/api/app/defense_api.py`):** Merged duplicate `/operator/v1/defense/identity-providers` definitions into a single backward-compatible endpoint and wired all 11 `/operator/v1/defense/swarm/*` and `/operator/v1/defense/ops/{evidence-integrity,backup-verification}` routes to `RuntimeSwarmDefenseRegistry`.
+- **Maintained OpenSSL RS256 Verification, Duplicate-Key JWKS Fix & Browser CSRF Guard (`packages/cloudflare_access.py`, `packages/runtime_defense/final_validation_v170.py`):** Preferred `cryptography` (OpenSSL RSA PKCS#1 v1.5 SHA-256) for RS256 JWK verification, fixed `CloudflareAccessError.message` handling on duplicate JWKS JSON keys, and added `BrowserApprovalCsrfGuard` (`Sec-Fetch-Site`, `Origin`, ambient `Cookie` rejection) on `/admin/defense/v1/*`.
+- **Degraded `OBSERVE` Noninterference & Strict MCP Protocol Validation (`services/mcp-security-gateway`):** Guaranteed `OBSERVE` mode never blocks downstream tool calls when telemetry/DB is degraded, and added malformed/strict `protocolVersion` JSON-RPC `-32602` validation.
+
+### Operational Assurance & Supply Chain
+- **Actual Database DR & Failover CI (`scripts/verify_ci_actual_db_backup_restore_and_failover.py`):** Added disposable Linux Docker verification using real PostgreSQL 16 `pg_dump -Fc` / `pg_restore` and Neo4j 5 `neo4j-admin database dump` / `load` into fresh containers across 8 entity categories, historical `v1.0.0` migration upgrade validation, and multi-replica PostgreSQL restart reconnection/reconciliation.
+- **Full Supply Chain, Per-Component CycloneDX 1.5 SBOMs & Trivy Container OS Scans (`scripts/generate_v170_sbom_and_supply_chain.py`):** Added pinned `pip-audit==2.7.3`, `npm audit`, and `aquasecurity/trivy:0.58.2` container image OS CVE & CycloneDX SBOM generation, plus upgraded **ABBX CLI `v0.8.0`** and **Python/TypeScript SDKs `v0.5.0`** (local candidate artifacts only; not published to PyPI/npm or merged to `main`).
+
+## [1.6.0-dev] — 2026-12-22 (`feature/v1.6.0-production-hardening` — Atomic 2-Phase PostgreSQL Batching, Durable Replay/Swarm State, Outbox DLQ & Signed Checkpoints)
+
+### Added
+- Added 2-phase atomic pre-dispatch/post-dispatch PostgreSQL 16 journal & lease batching (`journal.py`, `gateway.py`), `008_production_hardening_v160.sql`, `DurableReplayProtector`, `DurableSwarmContainmentStore`, `HardenedTransactionalOutboxWorker`, `SignedEvidenceCheckpointLedger`, `TenantResourceQuotaBackpressure`, 64 integrated security tests, Operator API operational endpoints, ABBX CLI `v0.7.0`, and SDKs `v0.4.0`.
+
+## [1.5.0-dev] — 2026-12-22 (`feature/v1.5.0-machine-speed-swarm-containment` — Temporal Authority Intelligence, Verified 13-State Swarm Containment & 60-Minute Shadow Soak)
+
+### Added
+- Added `swarm_contracts.py`, `authority_intelligence.py`, `swarm_containment_engine.py`, `verified_orchestrator.py`, `007_swarm_containment_v150.sql`, 14-agent 2-tenant defensive lab, 52 adversarial scenarios, 60-minute CI shadow soak (`6,480` actions), ABBX CLI `v0.6.0`, and SDKs `v0.3.0`.
+
 ## [1.4.0-dev] — 2026-12-22 (`feature/v1.4.0-distributed-runtime-defense` — Enterprise Identity Adapters, Disposable Container & Network Isolation, Multi-Tenant RBAC & Distributed Defense)
 
 ### Added

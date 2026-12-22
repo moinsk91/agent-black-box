@@ -10,6 +10,7 @@ on:
       - feature/v1.4.0-distributed-runtime-defense
       - feature/v1.5.0-machine-speed-swarm-containment
       - feature/v1.6.0-production-hardening
+      - feature/v1.7.0-final-security-validation
       - main
   pull_request:
     paths:
@@ -89,7 +90,7 @@ jobs:
           "$ABBX" --format json version
           "$VP" -m abbx_cli --help
           "$VP" -m abbx_cli version
-          "$VP" -c "import importlib.metadata as m; meta = m.metadata('abbx-cli'); assert meta['Name'] == 'abbx-cli'; assert meta['Version'] == '0.7.0'"
+          "$VP" -c "import importlib.metadata as m; meta = m.metadata('abbx-cli'); assert meta['Name'] == 'abbx-cli'; assert meta['Version'] == '0.8.0'"
 
       - name: Validate clean sdist installation
         shell: bash

@@ -1,4 +1,4 @@
-name: Runtime Defense v1.6.0 Validation
+name: Runtime Defense v1.7.0 Final Security Validation
 
 on:
   push:
@@ -9,6 +9,7 @@ on:
       - feature/v1.4.0-distributed-runtime-defense
       - feature/v1.5.0-machine-speed-swarm-containment
       - feature/v1.6.0-production-hardening
+      - feature/v1.7.0-final-security-validation
   pull_request:
     branches:
       - feature/runtime-defense-foundation
@@ -17,6 +18,7 @@ on:
       - feature/v1.4.0-distributed-runtime-defense
       - feature/v1.5.0-machine-speed-swarm-containment
       - feature/v1.6.0-production-hardening
+      - feature/v1.7.0-final-security-validation
   workflow_dispatch:
 
 permissions:
@@ -24,7 +26,7 @@ permissions:
 
 jobs:
   postgres-gateway-sdks-and-defense-suite:
-    name: Gateway, SDKs, PostgreSQL 16 psycopg_pool & Adversarial Suite (Python ${{ matrix.python-version }})
+    name: Gateway, SDKs, PostgreSQL 16 psycopg_pool & Final Security Suite (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -57,10 +59,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Install runtime defense, psycopg_pool, Python SDK, and build tools
+      - name: Install runtime defense, OpenSSL cryptography, psycopg_pool, Python SDK, and build tools
         run: |
           python -m pip install --upgrade pip
           python -m pip install \
+            "cryptography>=44.0,<47.0" \
             "fastapi>=0.115,<1.0" \
             "pydantic>=2.7,<3.0" \
             "pydantic-settings>=2.0,<3.0" \
@@ -79,18 +82,19 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/ts-check" --no-fund --no-audit typescript@5.8.2 @types/node@22
           "$RUNNER_TEMP/ts-check/node_modules/.bin/tsc" -p tsconfig.json --noEmit --typeRoots "$RUNNER_TEMP/ts-check/node_modules/@types"
           npm pack --dry-run
-      - name: Build Python SDK wheel and sdist offline check
+      - name: Build Python SDK v0.5.0 wheel and sdist offline check
         working-directory: sdks/python
         run: python -m build --outdir /tmp/abbx-py-sdk-dist
       - name: Apply PostgreSQL migrations 001..008 and verify static exposure checks
         run: |
           PYTHONPATH=. python scripts/postgres_migrate.py --dsn "$ABB_TEST_POSTGRES_DSN" --directory infrastructure/postgres/migrations
           PYTHONPATH=. python scripts/check_production_exposure.py
-      - name: Execute v1.6.0 Production Hardening, Swarm, Authority, Gateway, PG16 & 64-Scenario Integrated Security Suites
+      - name: Execute v1.7.0 Final Security, Production Lock, Tenant Isolation, Swarm, Gateway & SDK Suites
         run: |
           PYTHONPATH=. pytest -v \
             tests/test_postgres_migrations.py \
             tests/test_internal_auth.py \
+            tests/test_cloudflare_access_auth.py \
             tests/test_runtime_defense_simulation.py \
             tests/test_v120_postgres_persistence.py \
             tests/test_v120_synthetic_prevention_acceptance.py \
@@ -106,19 +110,111 @@ jobs:
             tests/test_v150_cross_language_contracts.py \
             tests/adversarial/test_v150_adversarial_regression.py \
             tests/adversarial/test_v160_integrated_security_regression.py \
+            tests/adversarial/test_v170_final_security_validation.py \
             sdks/python/tests/test_python_sdk.py
-      - name: Run Python supply-chain audit, Shadow smoke harness, and v1.6.0 Same-Host 1..64w PG16 Benchmark
+      - name: Run Shadow smoke harness and Final Candidate Same-Host 1..64w PG16 Performance Benchmark
         if: matrix.python-version == '3.12'
         run: |
-          python -m pip install "pip-audit>=2.7,<3.0"
-          python -m pip list --format=json > /tmp/abbx_resolved_python_deps.json
-          python -m pip_audit --format=json > /tmp/abbx_pip_audit.json || true
-          cat /tmp/abbx_pip_audit.json
           PYTHONPATH=. python scripts/run_shadow_evaluation.py --config configs/shadow-eval/smoke.json
           PYTHONPATH=. python scripts/benchmark_v160_same_host_comparison.py --iterations 120 --postgres-dsn "$ABB_BENCHMARK_POSTGRES_DSN"
 
+  actual-database-dr-and-failover:
+    name: Actual PostgreSQL pg_dump/pg_restore + Neo4j neo4j-admin DR & Failover (Batches 14, 15, 16)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install PostgreSQL, Neo4j, and FastAPI dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install \
+            "cryptography>=44.0,<47.0" \
+            "fastapi>=0.115,<1.0" \
+            "pydantic>=2.7,<3.0" \
+            "pydantic-settings>=2.0,<3.0" \
+            "psycopg[binary]>=3.2,<4.0" \
+            "psycopg-pool>=3.2,<4.0" \
+            "neo4j>=5.20,<6.0" \
+            "httpx>=0.27,<1.0" \
+            "prometheus-client>=0.20,<1.0" \
+            "pyyaml>=6.0,<7.0"
+      - name: Execute actual pg_dump/pg_restore, neo4j-admin dump/load, migration upgrade, and failover
+        run: PYTHONPATH=. python scripts/verify_ci_actual_db_backup_restore_and_failover.py
+
+  supply-chain-sbom-and-trivy-os-scan:
+    name: Full Supply Chain, SBOMs, npm audit, pip-audit & Trivy Container OS Scan (Batches 18 & 19)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run pinned pip-audit 2.7.3 across Python runtime, CLI & SDK dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install \
+            "pip-audit==2.7.3" \
+            "cryptography>=44.0,<47.0" \
+            "fastapi>=0.115,<1.0" \
+            "pydantic>=2.7,<3.0" \
+            "pydantic-settings>=2.0,<3.0" \
+            "psycopg[binary]>=3.2,<4.0" \
+            "psycopg-pool>=3.2,<4.0" \
+            "neo4j>=5.20,<6.0" \
+            "httpx>=0.27,<1.0" \
+            "prometheus-client>=0.20,<1.0" \
+            "rich>=13.7,<15.0" \
+            "typer>=0.12,<1.0" \
+            "pytest>=9.0.3,<10.0" \
+            "pyyaml>=6.0,<7.0" \
+            -e ./sdks/python \
+            -e ./apps/cli
+          python -m pip_audit --version
+          python -m pip list --format=json > /tmp/abbx_resolved_python_deps.json
+          python -m pip_audit --format=json > /tmp/abbx_pip_audit.json
+          cat /tmp/abbx_pip_audit.json
+          PYTHONPATH=. python scripts/generate_v170_sbom_and_supply_chain.py --out-dir /tmp/abbx-sboms --resolved-pip-json /tmp/abbx_resolved_python_deps.json
+      - name: Run npm audit on Next.js Dashboard and TypeScript SDK
+        run: |
+          echo "=== NPM AUDIT DASHBOARD ==="
+          (cd apps/dashboard && npm audit --json > /tmp/npm_audit_dashboard.json || true)
+          python -c "import json; d=json.loads(open('/tmp/npm_audit_dashboard.json').read()); print('DASHBOARD_NPM_AUDIT:', json.dumps(d.get('metadata', {})))"
+          echo "=== NPM AUDIT TS SDK ==="
+          (cd sdks/typescript && npm audit --json > /tmp/npm_audit_ts_sdk.json || true)
+          python -c "import json; d=json.loads(open('/tmp/npm_audit_ts_sdk.json').read()); print('TS_SDK_NPM_AUDIT:', json.dumps(d.get('metadata', {})))"
+      - name: Build API container image & run pinned Trivy v0.58.2 container OS Scan + CycloneDX Image SBOM
+        run: |
+          docker build -f apps/api/Dockerfile -t abbx-api:v1.7.0-ci .
+          docker run --rm aquasecurity/trivy:0.58.2 --version
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasecurity/trivy:0.58.2 image --format json --severity CRITICAL,HIGH abbx-api:v1.7.0-ci > /tmp/trivy_api_image.json
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasecurity/trivy:0.58.2 image --format cyclonedx abbx-api:v1.7.0-ci > /tmp/sbom-api-container-image.cdx.json
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasecurity/trivy:0.58.2 image --format json --severity CRITICAL,HIGH postgres:16-alpine > /tmp/trivy_pg16_image.json
+          python -c "
+          import json
+          for label, p in (('abbx-api:v1.7.0-ci', '/tmp/trivy_api_image.json'), ('postgres:16-alpine', '/tmp/trivy_pg16_image.json')):
+              doc = json.loads(open(p).read())
+              vulns = []
+              for r in doc.get('Results') or []:
+                  for v in r.get('Vulnerabilities') or []:
+                      vulns.append({'id': v.get('VulnerabilityID'), 'pkg': v.get('PkgName'), 'installed': v.get('InstalledVersion'), 'fixed': v.get('FixedVersion'), 'severity': v.get('Severity'), 'target': r.get('Target')})
+              print('TRIVY_IMAGE_SUMMARY:', json.dumps({'image': label, 'metadata_os': doc.get('Metadata', {}).get('OS'), 'high_or_critical_count': len(vulns), 'sample_findings': vulns[:15]}))
+          cdx = json.loads(open('/tmp/sbom-api-container-image.cdx.json').read())
+          print('TRIVY_IMAGE_SBOM_COMPONENTS:', len(cdx.get('components') or []))
+          "
+
   disposable-container-network-gateway-isolation:
-    name: Disposable Container, Network Egress & Actual Containment Latency (Batches 18, 12, 27)
+    name: Disposable Container, Network Egress & Actual Containment Latency (Batches 11, 20, 23)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -133,7 +229,8 @@ jobs:
         run: PYTHONPATH=. python scripts/verify_ci_container_network_isolation.py
 
   bounded-shadow-soak-120m:
-    name: Bounded 120-Minute Synthetic Reliability Soak (Batch 28)
+    name: Bounded 120-Minute Synthetic Reliability Soak (On-Demand Dispatch)
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 145
     steps:

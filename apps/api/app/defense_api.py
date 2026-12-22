@@ -25,18 +25,27 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
+from packages.cloudflare_access import get_active_rs256_crypto_backend
 from packages.runtime_defense import (
     AdminAuthorizationError,
     AdminPrincipal,
     ApprovalTransitionConflictError,
+    BrowserApprovalCsrfGuard,
+    CloudflareAccessIdentityAdapter,
     DefensePolicyBundle,
     DefenseSecurityError,
     DefenseStorageError,
     LeaseConsumptionConflictError,
+    MicrosoftEntraIdAdapter,
+    OktaIdentityAdapter,
     OperatingMode,
     PreExecutionActionEnvelope,
+    ProductionEnforcementLockGuard,
+    ProductionHardeningError,
     RuntimeDefenseCoordinator,
+    RuntimeSwarmDefenseRegistry,
     SwarmSignalInput,
+    TenantTopologyIsolationGuard,
     TrustedTransportCaller,
 )
 from packages.runtime_security import is_production
@@ -51,6 +60,7 @@ from .dependencies import (
     get_multi_agent_containment_coordinator,
     get_oidc_approver_verifier,
     get_runtime_isolation_adapter,
+    get_runtime_swarm_defense_registry,
     get_shadow_evaluation_harness,
 )
 from .event_store import EventStore
@@ -151,7 +161,25 @@ def _paginate_records(
 # 1. READ-ONLY OPERATOR API (/operator/v1/defense/*, /approvals*, /containment*)
 # ============================================================================
 
-operator_defense_router = APIRouter(prefix="/operator/v1", tags=["operator-v1-defense"])
+def _enforce_operator_defense_tenant_boundary(request: Request) -> str:
+    try:
+        return TenantTopologyIsolationGuard.authorize_request_tenant(
+            request.query_params.get("tenant_id")
+        )
+    except ProductionHardeningError as exc:
+        status_code = 403 if exc.code == "cross_tenant_access_denied" else 503
+        raise OperatorAPIError(
+            status_code=status_code,
+            code=exc.code,
+            message=exc.message,
+        ) from exc
+
+
+operator_defense_router = APIRouter(
+    prefix="/operator/v1",
+    tags=["operator-v1-defense"],
+    dependencies=[Depends(_enforce_operator_defense_tenant_boundary)],
+)
 
 
 @operator_defense_router.get("/defense/status")
@@ -703,10 +731,20 @@ def get_operator_identity_providers_status(
     _principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
     agent_idp: Any = Depends(get_agent_identity_provider),
 ) -> dict[str, Any]:
+    items = [
+        MicrosoftEntraIdAdapter().discover_capabilities().to_dict(),
+        OktaIdentityAdapter().discover_capabilities().to_dict(),
+        CloudflareAccessIdentityAdapter().discover_capabilities().to_dict(),
+    ]
     return {
+        "items": items,
+        "count": len(items),
+        "posture_label": "MOCK_PROVIDER_ACKNOWLEDGMENT_EXTERNALLY_UNVALIDATED",
+        "rs256_crypto_backend": get_active_rs256_crypto_backend(),
         "agent_identity_provider": agent_idp.get_status_summary(),
         "oidc_human_approval_authentication": {
             "algorithm": "RS256",
+            "crypto_backend": get_active_rs256_crypto_backend(),
             "allowed_issuers": ["https://oidc.synthetic.abbx.local"],
             "expected_audience": "abbx-human-approval-console",
             "required_role": "abbx:human_approver",
@@ -775,12 +813,15 @@ def list_operator_shadow_evaluations(
 def operator_list_tenants(
     principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
 ) -> dict[str, Any]:
+    topo = TenantTopologyIsolationGuard.validate_deployment_topology()
     return {
         "items": [
             {
-                "tenant_id": os.getenv("ABB_TENANT_ID", "tenant_default_eval"),
-                "display_name": "Default Single-Tenant Evaluation Workspace",
+                "tenant_id": topo["configured_tenant_id"],
+                "display_name": "Isolated Single-Tenant Evaluation Workspace",
                 "status": "ACTIVE",
+                "topology": topo["topology"],
+                "shared_multi_tenant_permitted": False,
                 "legacy_single_tenant_migrated": True,
                 "rbac_roles_supported": [
                     "OBSERVER",
@@ -794,28 +835,6 @@ def operator_list_tenants(
             }
         ],
         "count": 1,
-    }
-
-
-@operator_defense_router.get("/defense/identity-providers")
-def operator_list_identity_providers(
-    principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
-) -> dict[str, Any]:
-    from packages.runtime_defense import (
-        CloudflareAccessIdentityAdapter,
-        MicrosoftEntraIdAdapter,
-        OktaIdentityAdapter,
-    )
-
-    items = [
-        MicrosoftEntraIdAdapter().discover_capabilities().to_dict(),
-        OktaIdentityAdapter().discover_capabilities().to_dict(),
-        CloudflareAccessIdentityAdapter().discover_capabilities().to_dict(),
-    ]
-    return {
-        "items": items,
-        "count": len(items),
-        "posture_label": "MOCK_PROVIDER_ACKNOWLEDGMENT_EXTERNALLY_UNVALIDATED",
     }
 
 
@@ -1067,11 +1086,18 @@ admin_defense_router = APIRouter(prefix="/admin/defense/v1", tags=["isolated-tes
 
 
 def _require_isolated_test_admin(request: Request) -> AdminPrincipal:
-    if is_production():
+    if is_production() or ProductionEnforcementLockGuard.is_production_profile():
         raise HTTPException(
             status_code=403,
             detail={"error": "defense_admin_disabled_in_production"},
         )
+    try:
+        BrowserApprovalCsrfGuard.verify_mutation_headers(request.headers)
+    except ProductionHardeningError as exc:
+        raise HTTPException(
+            status_code=403,
+            detail={"error": exc.code, "message": exc.message},
+        ) from exc
     enabled = os.getenv(ENABLE_TEST_ADMIN_ENV, "false").strip().lower() in {"1", "true", "yes", "on"}
     if not enabled:
         raise HTTPException(
@@ -1212,8 +1238,12 @@ def admin_decide_approval_with_oidc(
     oidc_verifier: Any = Depends(get_oidc_approver_verifier),
 ) -> dict[str, Any]:
     """OIDC RS256 JWKS-authenticated synthetic approval decision endpoint (Batch 11 & Batch 12)."""
-    if is_production():
+    if is_production() or ProductionEnforcementLockGuard.is_production_profile():
         raise HTTPException(status_code=403, detail={"error": "approval_controls_disabled_in_production"})
+    try:
+        BrowserApprovalCsrfGuard.verify_mutation_headers(request.headers)
+    except ProductionHardeningError as exc:
+        raise HTTPException(status_code=403, detail={"error": exc.code, "message": exc.message}) from exc
     enabled = os.getenv(ENABLE_TEST_ADMIN_ENV, "false").strip().lower() in {"1", "true", "yes", "on"}
     if not enabled:
         raise HTTPException(status_code=403, detail={"error": "approval_controls_disabled_outside_test_env"})
@@ -1291,12 +1321,14 @@ def admin_rollback_policy(
 # ---------------------------------------------------------------------------
 
 def _v150_swarm_posture_meta(tenant_id: str | None) -> dict[str, Any]:
+    eff_tenant = TenantTopologyIsolationGuard.authorize_request_tenant(tenant_id)
     return {
-        "api_version": "1.5.0",
-        "tenant_id": (tenant_id or os.getenv("ABB_TENANT_ID", "tenant_dev")).strip(),
+        "api_version": "1.7.0",
+        "tenant_id": eff_tenant,
         "read_only": True,
         "default_operating_mode": "OBSERVE",
         "production_autonomous_enforcement_locked": True,
+        "shared_multi_tenant_permitted": False,
         "legal_chain_of_custody_claimed": False,
     }
 
@@ -1305,8 +1337,10 @@ def _v150_swarm_posture_meta(tenant_id: str | None) -> dict[str, Any]:
 def get_operator_swarm_inventory(
     tenant_id: str | None = Query(default=None),
     _principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+    registry: RuntimeSwarmDefenseRegistry = Depends(get_runtime_swarm_defense_registry),
 ) -> dict[str, Any]:
-    return {**_v150_swarm_posture_meta(tenant_id), "swarms": [], "registered_agents": [], "contract_version": "1.5.0"}
+    meta = _v150_swarm_posture_meta(tenant_id)
+    return {**meta, **registry.get_inventory(meta["tenant_id"])}
 
 
 @operator_defense_router.get("/defense/swarm/temporal-authority-graph")
@@ -1314,8 +1348,10 @@ def get_operator_temporal_authority_graph(
     tenant_id: str | None = Query(default=None),
     as_of_utc: str | None = Query(default=None),
     _principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+    registry: RuntimeSwarmDefenseRegistry = Depends(get_runtime_swarm_defense_registry),
 ) -> dict[str, Any]:
-    return {**_v150_swarm_posture_meta(tenant_id), "as_of_utc": as_of_utc, "grants": {}, "delegations": {}, "missing_telemetry_notes": []}
+    meta = _v150_swarm_posture_meta(tenant_id)
+    return {**meta, **registry.get_temporal_authority_snapshot(meta["tenant_id"], as_of_utc=as_of_utc)}
 
 
 @operator_defense_router.get("/defense/swarm/effective-authority")
@@ -1323,8 +1359,10 @@ def get_operator_effective_authority(
     tenant_id: str | None = Query(default=None),
     agent_id: str | None = Query(default=None),
     _principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+    registry: RuntimeSwarmDefenseRegistry = Depends(get_runtime_swarm_defense_registry),
 ) -> dict[str, Any]:
-    return {**_v150_swarm_posture_meta(tenant_id), "agent_id": agent_id, "effective_capabilities": [], "effective_resource_scopes": [], "attenuation_enforced": True}
+    meta = _v150_swarm_posture_meta(tenant_id)
+    return {**meta, **registry.get_effective_authority(meta["tenant_id"], agent_id=agent_id)}
 
 
 @operator_defense_router.get("/defense/swarm/blast-radius")
@@ -1332,40 +1370,46 @@ def get_operator_blast_radius(
     tenant_id: str | None = Query(default=None),
     root_agent_id: str | None = Query(default=None),
     _principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+    registry: RuntimeSwarmDefenseRegistry = Depends(get_runtime_swarm_defense_registry),
 ) -> dict[str, Any]:
-    return {
-        **_v150_swarm_posture_meta(tenant_id),
-        "root_agent_id": root_agent_id,
-        "reachable_resources": [],
-        "actually_accessed_resources": [],
-        "uncertainty_disclosure": "Theoretical reachability is separated from confirmed access; theoretical exposure is not confirmed damage.",
-    }
+    meta = _v150_swarm_posture_meta(tenant_id)
+    return {**meta, **registry.get_blast_radius(meta["tenant_id"], root_agent_id=root_agent_id)}
 
 
 @operator_defense_router.get("/defense/swarm/signals")
 def get_operator_swarm_signals(
     tenant_id: str | None = Query(default=None),
     _principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+    registry: RuntimeSwarmDefenseRegistry = Depends(get_runtime_swarm_defense_registry),
 ) -> dict[str, Any]:
-    return {**_v150_swarm_posture_meta(tenant_id), "items": [], "temporal_proximity_not_proof": True}
+    meta = _v150_swarm_posture_meta(tenant_id)
+    items = registry.list_signals(meta["tenant_id"])
+    return {**meta, "items": items, "count": len(items), "temporal_proximity_not_proof": True}
 
 
 @operator_defense_router.get("/defense/swarm/plans")
 def get_operator_swarm_plans(
     tenant_id: str | None = Query(default=None),
     _principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+    registry: RuntimeSwarmDefenseRegistry = Depends(get_runtime_swarm_defense_registry),
 ) -> dict[str, Any]:
-    return {**_v150_swarm_posture_meta(tenant_id), "items": [], "advisory_default": True}
+    meta = _v150_swarm_posture_meta(tenant_id)
+    items = registry.list_plans(meta["tenant_id"])
+    return {**meta, "items": items, "count": len(items), "advisory_default": True}
 
 
 @operator_defense_router.get("/defense/swarm/executions")
 def get_operator_swarm_executions(
     tenant_id: str | None = Query(default=None),
     _principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+    registry: RuntimeSwarmDefenseRegistry = Depends(get_runtime_swarm_defense_registry),
 ) -> dict[str, Any]:
+    meta = _v150_swarm_posture_meta(tenant_id)
+    items = registry.list_executions(meta["tenant_id"])
     return {
-        **_v150_swarm_posture_meta(tenant_id),
-        "items": [],
+        **meta,
+        "items": items,
+        "count": len(items),
         "supported_states": [
             "PLANNED", "AUTHORIZATION_PENDING", "AUTHORIZED", "DISPATCHED",
             "ACKNOWLEDGED", "VERIFICATION_PENDING", "CONFIRMED", "PARTIAL",
@@ -1378,65 +1422,52 @@ def get_operator_swarm_executions(
 def get_operator_swarm_verification_evidence(
     tenant_id: str | None = Query(default=None),
     _principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+    registry: RuntimeSwarmDefenseRegistry = Depends(get_runtime_swarm_defense_registry),
 ) -> dict[str, Any]:
-    return {**_v150_swarm_posture_meta(tenant_id), "chain_valid": True, "entries": []}
+    meta = _v150_swarm_posture_meta(tenant_id)
+    return {**meta, **registry.get_verification_evidence(meta["tenant_id"])}
 
 
 @operator_defense_router.get("/defense/swarm/collateral-impact")
 def get_operator_swarm_collateral_impact(
     tenant_id: str | None = Query(default=None),
     _principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+    registry: RuntimeSwarmDefenseRegistry = Depends(get_runtime_swarm_defense_registry),
 ) -> dict[str, Any]:
-    return {
-        **_v150_swarm_posture_meta(tenant_id),
-        "unauthorized_cross_tenant_containment": 0,
-        "unrelated_workload_suspensions": 0,
-        "emergency_exclusions_enforced": True,
-    }
+    meta = _v150_swarm_posture_meta(tenant_id)
+    return {**meta, **registry.get_collateral_impact(meta["tenant_id"])}
 
 
 @operator_defense_router.get("/defense/swarm/recovery-status")
 def get_operator_swarm_recovery_status(
     tenant_id: str | None = Query(default=None),
     _principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+    registry: RuntimeSwarmDefenseRegistry = Depends(get_runtime_swarm_defense_registry),
 ) -> dict[str, Any]:
-    return {
-        **_v150_swarm_posture_meta(tenant_id),
-        "items": [],
-        "revoked_credentials_auto_restored": False,
-        "interrupted_destructive_actions_replayed": False,
-    }
+    meta = _v150_swarm_posture_meta(tenant_id)
+    return {**meta, **registry.get_recovery_status(meta["tenant_id"])}
 
 
 @operator_defense_router.get("/defense/swarm/machine-speed-metrics")
 def get_operator_swarm_machine_speed_metrics(
     tenant_id: str | None = Query(default=None),
     _principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+    registry: RuntimeSwarmDefenseRegistry = Depends(get_runtime_swarm_defense_registry),
 ) -> dict[str, Any]:
-    return {
-        **_v150_swarm_posture_meta(tenant_id),
-        "planning_separated_from_verification": True,
-        "stages": [
-            "signal_to_correlation",
-            "correlation_to_plan",
-            "authorization_to_dispatch",
-            "dispatch_to_verified_containment",
-            "recovery_verification",
-        ],
-    }
+    meta = _v150_swarm_posture_meta(tenant_id)
+    return {**meta, **registry.get_machine_speed_metrics(meta["tenant_id"])}
 
 
 # ---------------------------------------------------------------------------
-# ABBX AI v1.6.0 — Read-Only Operational Visibility & Degraded-State APIs (Batch 30)
+# ABBX AI v1.6.0 / v1.7.0 — Read-Only Operational Visibility & Degraded-State APIs
 # ---------------------------------------------------------------------------
 
 def _v160_ops_meta(tenant_id: str | None) -> dict[str, Any]:
-    from packages.runtime_defense import ProductionEnforcementLockGuard
-
     posture = ProductionEnforcementLockGuard.validate_startup_posture()
+    eff_tenant = TenantTopologyIsolationGuard.authorize_request_tenant(tenant_id)
     return {
-        "api_version": "1.6.0",
-        "tenant_id": (tenant_id or os.getenv("ABB_TENANT_ID", "tenant_dev")).strip(),
+        "api_version": "1.7.0",
+        "tenant_id": eff_tenant,
         "read_only": True,
         "startup_posture": posture,
     }
@@ -1514,16 +1545,20 @@ def get_operator_ops_unknown_outcomes(
 def get_operator_ops_evidence_integrity(
     tenant_id: str | None = Query(default=None),
     _principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+    registry: RuntimeSwarmDefenseRegistry = Depends(get_runtime_swarm_defense_registry),
 ) -> dict[str, Any]:
-    return {**_v160_ops_meta(tenant_id), "signed_checkpoints_supported": True, "legal_chain_of_custody_claimed": False}
+    meta = _v160_ops_meta(tenant_id)
+    return {**meta, **registry.get_evidence_checkpoint_status(meta["tenant_id"])}
 
 
 @operator_defense_router.get("/defense/ops/backup-verification")
 def get_operator_ops_backup_verification(
     tenant_id: str | None = Query(default=None),
     _principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+    registry: RuntimeSwarmDefenseRegistry = Depends(get_runtime_swarm_defense_registry),
 ) -> dict[str, Any]:
-    return {**_v160_ops_meta(tenant_id), "last_verified_backup": None, "status": "NO_BACKUP_RECORDED_IN_CURRENT_PROCESS"}
+    meta = _v160_ops_meta(tenant_id)
+    return {**meta, **registry.get_backup_verification_status()}
 
 
 @operator_defense_router.get("/defense/ops/recovery-status")

@@ -314,9 +314,14 @@ class GenericMcpSecurityGateway:
         isolation_adapter: SyntheticWorkerRuntimeIsolationAdapter | None = None,
         durable_swarm_store: Any | None = None,
         use_v160_atomic_batching: bool = True,
+        strict_protocol_version: bool = False,
         tenant_id: str = "tenant_dev",
-        gateway_id: str = "abbx-mcp-security-gateway-v1.6",
+        gateway_id: str = "abbx-mcp-security-gateway-v1.7",
     ) -> None:
+        from packages.runtime_defense import ProductionEnforcementLockGuard, ensure_mode_permitted
+
+        if ProductionEnforcementLockGuard.is_production_profile():
+            ensure_mode_permitted(coordinator.mode, enable_synthetic_active_enforcement=False)
         self._upstream = upstream
         self._coordinator = coordinator
         self._registry = tool_registry
@@ -325,6 +330,7 @@ class GenericMcpSecurityGateway:
         self._isolation = isolation_adapter
         self._durable_swarm = durable_swarm_store
         self._use_v160_atomic = bool(use_v160_atomic_batching)
+        self._strict_protocol_version = bool(strict_protocol_version)
         self._tenant_id = tenant_id
         self._gateway_id = gateway_id
         self._sessions_lock = RLock()
@@ -434,7 +440,24 @@ class GenericMcpSecurityGateway:
             return {"jsonrpc": "2.0", "id": req_id, "result": {}}, mcp_session_id
 
         if method == "initialize":
-            req_proto = str(params.get("protocolVersion") or SUPPORTED_MCP_PROTOCOL_VERSIONS[0])
+            raw_proto = params.get("protocolVersion")
+            if raw_proto is not None and (not isinstance(raw_proto, str) or not raw_proto.strip()):
+                return self._jsonrpc_error(
+                    req_id,
+                    -32602,
+                    "Invalid params: 'protocolVersion' must be a non-empty string",
+                ), mcp_session_id
+            req_proto = str(raw_proto or SUPPORTED_MCP_PROTOCOL_VERSIONS[0]).strip()
+            if self._strict_protocol_version and req_proto not in SUPPORTED_MCP_PROTOCOL_VERSIONS:
+                return {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "error": {
+                        "code": -32602,
+                        "message": f"Unsupported MCP protocolVersion: {req_proto}",
+                        "data": {"supported": list(SUPPORTED_MCP_PROTOCOL_VERSIONS)},
+                    },
+                }, mcp_session_id
             negotiated = (
                 req_proto
                 if req_proto in SUPPORTED_MCP_PROTOCOL_VERSIONS
@@ -510,29 +533,38 @@ class GenericMcpSecurityGateway:
     ) -> dict[str, Any]:
         now_ts = datetime.now(timezone.utc)
         mode = self._coordinator.mode
+        from packages.runtime_defense import ProductionEnforcementLockGuard, ensure_mode_permitted
 
-        # OBSERVE mode: zero interception, pass straight through after lightweight observation record
+        if ProductionEnforcementLockGuard.is_production_profile():
+            ensure_mode_permitted(mode, enable_synthetic_active_enforcement=False)
+            ProductionEnforcementLockGuard.assert_issuer_permitted(caller_context.issuer_id)
+
+        # OBSERVE mode: zero interception, pass straight through even if telemetry/DB/coordinator is degraded (Batch 21)
         if mode == OperatingMode.OBSERVE:
-            obs_env = self._build_fallback_envelope(
-                tool_name=tool_name,
-                operation="call",
-                resource_id=str(arguments.get("resource_id") or arguments.get("record_id") or arguments.get("doc_id") or tool_name),
-                flat_params={k: v for k, v in arguments.items() if isinstance(v, (str, int, float, bool))},
-                caller_context=caller_context,
-                agent_binding=AgentIdentityBinding(
-                    agent_instance_id=caller_context.agent_instance_id,
-                    agent_definition_id=caller_context.agent_definition_id,
-                    service_identity_id=caller_context.service_identity_id,
-                ),
-                policy_version="2026.12.v1",
-                now_ts=now_ts,
-            )
-            self._coordinator.evaluate_pre_execution(
-                envelope=obs_env,
-                trusted_caller=None,
-                mode_override=OperatingMode.OBSERVE,
-                now_utc=now_ts,
-            )
+            try:
+                obs_env = self._build_fallback_envelope(
+                    tool_name=tool_name,
+                    operation="call",
+                    resource_id=str(arguments.get("resource_id") or arguments.get("record_id") or arguments.get("doc_id") or tool_name),
+                    flat_params={k: v for k, v in arguments.items() if isinstance(v, (str, int, float, bool))},
+                    caller_context=caller_context,
+                    agent_binding=AgentIdentityBinding(
+                        agent_instance_id=caller_context.agent_instance_id,
+                        agent_definition_id=caller_context.agent_definition_id,
+                        service_identity_id=caller_context.service_identity_id,
+                    ),
+                    policy_version="2026.12.v1",
+                    now_ts=now_ts,
+                )
+                self._coordinator.evaluate_pre_execution(
+                    envelope=obs_env,
+                    trusted_caller=None,
+                    mode_override=OperatingMode.OBSERVE,
+                    now_utc=now_ts,
+                )
+            except Exception:
+                # Noninterference invariant: telemetry/policy/DB failure in OBSERVE must never block tool execution
+                pass
             return self._upstream.call_tool(tool_name, arguments)
 
         # Resolve trusted caller identity (Batch 10)

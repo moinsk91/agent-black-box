@@ -18,8 +18,20 @@ _WEAK_VALUES = {
 }
 
 
-def is_production() -> bool:
-    return os.getenv("APP_ENV", "development").strip().lower() == "production"
+_PRODUCTION_PROFILE_VALUES = frozenset({"production", "prod", "hosted-prod", "live"})
+_PRODUCTION_SEAL_VALUES = frozenset({"1", "true", "enforced", "locked"})
+
+
+def is_production(env: dict[str, str] | None = None) -> bool:
+    src = env if env is not None else os.environ
+    app_env = src.get("APP_ENV", "development").strip().lower()
+    dep_prof = src.get("ABB_DEPLOYMENT_PROFILE", "").strip().lower()
+    lock_seal = src.get("ABB_PRODUCTION_LOCK_SEAL", "").strip().lower()
+    return (
+        app_env in _PRODUCTION_PROFILE_VALUES
+        or dep_prof in _PRODUCTION_PROFILE_VALUES
+        or lock_seal in _PRODUCTION_SEAL_VALUES
+    )
 
 
 def require_production_secret(

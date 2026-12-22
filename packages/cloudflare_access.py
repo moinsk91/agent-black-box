@@ -231,15 +231,40 @@ class RsaJwkPublicKey:
         return cls(kid=kid, n=n_val, e=e_val, modulus_bytes=len(n_raw))
 
 
+def get_active_rs256_crypto_backend() -> str:
+    """Return the active RS256 signature verification backend ('cryptography_openssl' or 'rfc8017_stdlib_fallback')."""
+    try:
+        from cryptography.hazmat.primitives import hashes  # noqa: F401
+        from cryptography.hazmat.primitives.asymmetric import padding, rsa  # noqa: F401
+
+        return "cryptography_openssl"
+    except ImportError:
+        return "rfc8017_stdlib_fallback"
+
+
 def verify_rs256_jwk_signature(
     public_key: RsaJwkPublicKey,
     signing_input: bytes,
     signature_bytes: bytes,
 ) -> bool:
-    """Verify an RSASSA-PKCS1-v1_5 SHA-256 signature per RFC 8017 §8.2.2."""
+    """Verify an RSASSA-PKCS1-v1_5 SHA-256 signature preferring maintained cryptography (OpenSSL)."""
     k = public_key.modulus_bytes
     if len(signature_bytes) != k:
         return False
+
+    try:
+        from cryptography.exceptions import InvalidSignature
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.asymmetric import padding, rsa
+
+        pub = rsa.RSAPublicNumbers(public_key.e, public_key.n).public_key()
+        try:
+            pub.verify(signature_bytes, signing_input, padding.PKCS1v15(), hashes.SHA256())
+            return True
+        except InvalidSignature:
+            return False
+    except ImportError:
+        pass
 
     s = int.from_bytes(signature_bytes, "big")
     if s <= 1 or s >= public_key.n - 1:
@@ -317,7 +342,7 @@ def fetch_cloudflare_jwks_json(
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise CloudflareAccessError("jwks_invalid_json", "Cloudflare JWKS response is not valid JSON") from exc
     except CloudflareAccessError as exc:
-        raise CloudflareAccessError("jwks_duplicate_json_key", exc.detail) from exc
+        raise CloudflareAccessError("jwks_duplicate_json_key", exc.message) from exc
 
     if not isinstance(doc, dict):
         raise CloudflareAccessError("jwks_invalid_root", "Cloudflare JWKS root must be a JSON object")

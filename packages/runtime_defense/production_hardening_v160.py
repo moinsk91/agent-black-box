@@ -86,15 +86,24 @@ class ProductionEnforcementLockGuard:
     def validate_startup_posture(cls, env: dict[str, str] | None = None) -> dict[str, Any]:
         src = env if env is not None else os.environ
         is_prod = cls.is_production_profile(src)
-        default_mode = src.get("ABB_CONTAINMENT_DEFAULT_MODE", "observe").strip().lower()
+        containment_mode = src.get("ABB_CONTAINMENT_DEFAULT_MODE", "observe").strip().lower()
+        runtime_mode = src.get("ABB_RUNTIME_DEFENSE_DEFAULT_MODE", "observe").strip().lower()
         synth_active = src.get("ABB_ENABLE_SYNTHETIC_ACTIVE_ENFORCEMENT", "false").strip().lower() in {"1", "true", "yes", "on"}
-        test_admin = src.get("ABB_ENABLE_ISOLATED_TEST_ADMIN", "false").strip().lower() in {"1", "true", "yes", "on"}
+        test_admin = (
+            src.get("ABB_ENABLE_ISOLATED_TEST_ADMIN", "false").strip().lower() in {"1", "true", "yes", "on"}
+            or src.get("ABB_ENABLE_TEST_DEFENSE_ADMIN", "false").strip().lower() in {"1", "true", "yes", "on"}
+        )
 
         if is_prod:
-            if default_mode != "observe":
+            if containment_mode != "observe":
                 raise ProductionHardeningError(
                     "production_startup_non_observe_rejected",
-                    f"Production startup rejected: ABB_CONTAINMENT_DEFAULT_MODE='{default_mode}' (must be 'observe').",
+                    f"Production startup rejected: ABB_CONTAINMENT_DEFAULT_MODE='{containment_mode}' (must be 'observe').",
+                )
+            if runtime_mode not in {"observe", "shadow"}:
+                raise ProductionHardeningError(
+                    "production_startup_non_observe_rejected",
+                    f"Production startup rejected: ABB_RUNTIME_DEFENSE_DEFAULT_MODE='{runtime_mode}' (only 'observe' or 'shadow' permitted; default 'observe').",
                 )
             if synth_active:
                 raise ProductionHardeningError(
@@ -109,6 +118,7 @@ class ProductionEnforcementLockGuard:
         return {
             "is_production_profile": is_prod,
             "default_mode": "OBSERVE",
+            "configured_runtime_mode": runtime_mode.upper(),
             "autonomous_enforcement_locked": True,
             "test_admin_routes_accessible": (not is_prod) and test_admin,
         }

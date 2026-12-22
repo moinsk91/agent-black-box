@@ -280,13 +280,14 @@ class DistributedSwarmOrchestrator:
         gateway_ids: list[str] | None = None,
         extra_targets_attempt: list[str] | None = None,
     ) -> VerifiedContainmentExecution:
-        app_env = os.environ.get("APP_ENV", "development").strip().lower()
+        from .production_hardening_v160 import ProductionEnforcementLockGuard
+
+        if ProductionEnforcementLockGuard.is_production_profile():
+            raise ContainmentPolicyError(
+                "production_autonomous_containment_locked",
+                "Production containment and autonomous machine-speed response are permanently locked across all production profiles.",
+            )
         if automatic_machine_speed:
-            if app_env == "production":
-                raise ContainmentPolicyError(
-                    "production_autonomous_containment_locked",
-                    "Production autonomous machine-speed response is permanently locked.",
-                )
             if not self._enable_machine_speed:
                 raise ContainmentPolicyError(
                     "synthetic_machine_speed_disabled",
