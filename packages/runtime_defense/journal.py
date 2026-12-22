@@ -601,7 +601,7 @@ class ExecutionJournalManager:
             and lease_expected_policy_version is not None
         ):
             import psycopg
-            from .models import LeaseConsumptionConflictError
+            from .storage import LeaseConsumptionConflictError
 
             try:
                 with self._pg_pool.connection() as conn, conn.transaction(), conn.cursor() as cur:

@@ -240,6 +240,7 @@ def run_benchmark(pg_dsn: str | None = None, iterations: int = 120) -> dict[str,
             else:
                 single_samples.append((time.perf_counter_ns() - t0) / 1_000_000.0)
         single_stats = _summarize(single_samples, time.perf_counter() - t0_all, single_errs)
+        assert single_errs == 0, f"Expected 0 errors on v160 single-worker path, got {single_errs}"
         acq_after_v160 = pg_pool.get_metrics()["total_acquisitions"] if pg_pool else 0
         v160_acquisitions_per_call = round((acq_after_v160 - acq_before_v160) / max(1, iterations), 2) if pg_pool else None
 
