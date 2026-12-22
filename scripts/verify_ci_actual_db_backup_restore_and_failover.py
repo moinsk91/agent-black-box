@@ -167,7 +167,7 @@ def main() -> int:
         shutil.copy2(mig_dir / "001_security_events.sql", v100_only_dir / "001_security_events.sql")
 
         first_v100 = apply_migrations(dsn=src_dsn, directory=v100_only_dir)
-        assert first_v100 == ["001_security_events.sql"]
+        assert first_v100 == ["001"]
 
         # Insert historical v1.0.0 canonical event BEFORE applying v1.2..v1.6 migrations
         now_utc = datetime.now(timezone.utc)
@@ -325,19 +325,17 @@ def main() -> int:
             cur.execute(
                 """
                 INSERT INTO abb_signed_evidence_checkpoints (
-                    checkpoint_id, tenant_id, seq_start, seq_end, entry_count,
-                    merkle_or_chain_head_sha256, prev_checkpoint_sha256, key_id, hmac_signature_hex
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    checkpoint_id, tenant_id, up_to_seq, head_hash_sha256,
+                    key_id, signature_alg, signature_hex
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     signed_cp["checkpoint_id"],
                     signed_cp["tenant_id"],
-                    1,
-                    signed_cp["up_to_seq"],
                     signed_cp["up_to_seq"],
                     signed_cp["head_hash_sha256"],
-                    "0" * 64,
                     signed_cp["key_id"],
+                    "HMAC-SHA256",
                     signed_cp["signature_hmac_sha256"],
                 ),
             )
@@ -441,7 +439,7 @@ def main() -> int:
                 "security_events",
                 "abb_defense_policies",
                 "abb_defense_policy_versions",
-                "abb_defense_authority_grants",
+                "abb_authority_grants",
                 "abb_defense_decisions",
                 "abb_execution_journal",
                 "abb_execution_outbox",
@@ -450,7 +448,7 @@ def main() -> int:
             ):
                 cur.execute(f"SELECT COUNT(*) FROM {tbl}")  # noqa: S608
                 restored_counts[tbl] = int(cur.fetchone()[0])
-            cur.execute("SELECT tenant_id, merkle_or_chain_head_sha256, hmac_signature_hex FROM abb_signed_evidence_checkpoints LIMIT 1")
+            cur.execute("SELECT tenant_id, head_hash_sha256, signature_hex FROM abb_signed_evidence_checkpoints LIMIT 1")
             cp_row = cur.fetchone()
             assert cp_row is not None
             assert cp_row[0] == "tenant_alpha"
@@ -459,7 +457,7 @@ def main() -> int:
 
         assert restored_counts["security_events"] == 2
         assert restored_counts["abb_defense_policies"] >= 1
-        assert restored_counts["abb_defense_authority_grants"] == 1
+        assert restored_counts["abb_authority_grants"] == 1
         assert restored_counts["abb_defense_decisions"] == 1
         assert restored_counts["abb_execution_journal"] == 1
         assert restored_counts["abb_durable_swarm_restrictions"] == 1
@@ -480,7 +478,11 @@ def main() -> int:
         # Verify FastAPI application startup & Operator API against restored PG16 + Neo4j 5
         os.environ["APP_ENV"] = "development"
         os.environ["ABB_TENANT_ID"] = "tenant_alpha"
-        os.environ["DATABASE_URL"] = dst_dsn
+        os.environ["POSTGRES_DB"] = "agent_black_box_restored"
+        os.environ["POSTGRES_USER"] = "agentbb"
+        os.environ["POSTGRES_PASSWORD"] = pg_pass
+        os.environ["POSTGRES_HOST"] = "127.0.0.1"
+        os.environ["POSTGRES_PORT"] = str(pg_dst_port)
         os.environ["NEO4J_URI"] = f"bolt://127.0.0.1:{neo_dst_port}"
         os.environ["NEO4J_USER"] = "neo4j"
         os.environ["NEO4J_PASSWORD"] = neo_pass
@@ -594,7 +596,7 @@ def main() -> int:
             "batch16_historical_migration_and_upgrade": {
                 "status": "PASS",
                 "historical_v100_seed_preserved": True,
-                "ordered_migrations_applied": ["001_security_events.sql"] + upgraded,
+                "ordered_migrations_applied": first_v100 + upgraded,
                 "repeated_idempotent_run_noop": True,
                 "incompatible_tampered_checksum_rejected": True,
             },

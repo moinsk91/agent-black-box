@@ -196,10 +196,10 @@ jobs:
       - name: Build API container image & run pinned Trivy v0.58.2 container OS Scan + CycloneDX Image SBOM
         run: |
           docker build -f apps/api/Dockerfile -t abbx-api:v1.7.0-ci .
-          docker run --rm aquasecurity/trivy:0.58.2 --version
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasecurity/trivy:0.58.2 image --format json --severity CRITICAL,HIGH abbx-api:v1.7.0-ci > /tmp/trivy_api_image.json
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasecurity/trivy:0.58.2 image --format cyclonedx abbx-api:v1.7.0-ci > /tmp/sbom-api-container-image.cdx.json
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasecurity/trivy:0.58.2 image --format json --severity CRITICAL,HIGH postgres:16-alpine > /tmp/trivy_pg16_image.json
+          docker run --rm ghcr.io/aquasecurity/trivy:0.58.2 --version
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/aquasecurity/trivy:0.58.2 image --format json --severity CRITICAL,HIGH abbx-api:v1.7.0-ci > /tmp/trivy_api_image.json
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/aquasecurity/trivy:0.58.2 image --format cyclonedx abbx-api:v1.7.0-ci > /tmp/sbom-api-container-image.cdx.json
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/aquasecurity/trivy:0.58.2 image --format json --severity CRITICAL,HIGH postgres:16-alpine > /tmp/trivy_pg16_image.json
           python -c "
           import json
           for label, p in (('abbx-api:v1.7.0-ci', '/tmp/trivy_api_image.json'), ('postgres:16-alpine', '/tmp/trivy_pg16_image.json')):
