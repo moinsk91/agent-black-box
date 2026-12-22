@@ -188,24 +188,32 @@ class DefenseConnectionPool:
                 threshold = self._config.health_check_idle_threshold_seconds
                 last_used_map = self._conn_last_used
 
+                import select
                 from psycopg import pq
 
                 def _idle_aware_check(conn: Any) -> None:
                     now_m = time.monotonic()
                     last_m = last_used_map.get(id(conn), 0.0)
-                    # Non-blocking libpq socket buffer peek (PQconsumeInput): detects server-initiated
-                    # AdminShutdown / TCP EOF immediately after rapid PostgreSQL restart with zero SQL RTT.
+                    # Non-blocking OS socket readiness peek: on an idle PostgreSQL connection between
+                    # transactions, any readable byte/EOF means server sent AdminShutdown/NOTIFY/FIN.
                     pgconn = getattr(conn, "pgconn", None)
-                    socket_bad = False
-                    if pgconn is not None:
-                        try:
+                    needs_full_check = False
+                    try:
+                        fd = conn.fileno()
+                        if fd >= 0:
+                            readable, _, exceptional = select.select([fd], [], [fd], 0.0)
+                            if readable or exceptional:
+                                needs_full_check = True
+                        if pgconn is not None:
                             pgconn.consume_input()
+                            while pgconn.notifies() is not None:
+                                pass
                             if pgconn.status != pq.ConnStatus.OK:
-                                socket_bad = True
-                        except Exception:
-                            socket_bad = True
+                                needs_full_check = True
+                    except Exception:
+                        needs_full_check = True
                     if (
-                        socket_bad
+                        needs_full_check
                         or conn.closed
                         or getattr(conn, "broken", False)
                         or (now_m - last_m) >= threshold
