@@ -602,7 +602,8 @@ services:
     mem_limit: 512m
     cpus: 1.00
     restart: unless-stopped
-    image: prom/prometheus@sha256:6976aa8a60fec930796ce5772b8d12da7a318a5daa8d40d69c5c7819a05eeed7
+    # Pinned prom/prometheus:v3.17.0
+    image: prom/prometheus@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
     ports: !reset []
     command:
       - --config.file=/etc/prometheus/prometheus.yml

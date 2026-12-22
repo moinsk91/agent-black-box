@@ -261,8 +261,7 @@ jobs:
       - name: Build & pull complete release image inventory, run per-image Trivy scan & generate CycloneDX SBOMs
         run: |
           PYTHONPATH=. python scripts/release_image_inventory_and_scan.py \
-            --out-dir /tmp/abbx-release-scan/deployed-images \
-            --pg-candidates
+            --out-dir /tmp/abbx-release-scan/deployed-images
       - name: Upload supply-chain, per-image Trivy scans, and deployed-image SBOMs
         uses: actions/upload-artifact@v4
         with:

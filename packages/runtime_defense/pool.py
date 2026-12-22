@@ -306,14 +306,16 @@ class DefenseConnectionPool:
         last_map = self._conn_last_used
         if len(last_map) > max(256, 8 * cfg.max_size):
             last_map.clear()  # bounded; cleared entries just force one full validation per connection
-        last_m = last_map.get(key, 0.0)
-        idle = now_m - last_m
+        last_m = last_map.get(key)
+        is_new = last_m is None
+        idle = (now_m - last_m) if last_m is not None else cfg.health_check_idle_threshold_seconds
         suspect = False
         if mode == "legacy_v160":
             pass
         elif (
             mode == "always"
-            or last_m <= self._invalidation_epoch
+            or is_new
+            or (last_m is not None and last_m <= self._invalidation_epoch)
             or idle >= cfg.liveness_peek_idle_threshold_seconds
         ):
             self._liveness_peeks += 1
@@ -321,7 +323,8 @@ class DefenseConnectionPool:
         else:
             self._liveness_fast_skips += 1
         if (
-            suspect
+            is_new
+            or suspect
             or conn.closed
             or getattr(conn, "broken", False)
             or idle >= cfg.health_check_idle_threshold_seconds

@@ -119,9 +119,11 @@ def test_confirmed_connection_loss_epoch_forces_peek_on_recently_used_connection
     assert pool.get_metrics()["connection_loss_invalidation_epochs"] == 1
 
 
-def test_new_connection_always_fully_validated(peer_pair) -> None:
+def test_new_connection_always_fully_validated(peer_pair, monkeypatch: pytest.MonkeyPatch) -> None:
     pool, calls = _pool()
     conn = _FakeConn(peer_pair[0])
+    # Simulate a freshly booted Linux VM/container where monotonic clock < health_check_idle_threshold_seconds (60s)
+    monkeypatch.setattr(time, "monotonic", lambda: 12.0)
     pool._checkout_liveness(conn)
     assert calls == [conn]
 

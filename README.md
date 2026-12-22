@@ -1,8 +1,8 @@
-# ABBX AI — Agent Black Box (`v1.7.0-dev` Final Security Validation & Unified `v2.0.0-rc1` Evaluation Candidate)
+# ABBX AI — Agent Black Box (`v1.7.1-dev` Release Blocker Resolution & Unified `v2.0.0-rc1` Evaluation Candidate)
 
 [![Clean-host validation](https://github.com/moinsk91/agent-black-box/actions/workflows/ci.yml/badge.svg)](https://github.com/moinsk91/agent-black-box/actions/workflows/ci.yml)
 [![ABBX CLI Multi-OS Validation](https://github.com/moinsk91/agent-black-box/actions/workflows/cli-ci.yml/badge.svg)](https://github.com/moinsk91/agent-black-box/actions/workflows/cli-ci.yml)
-[![Runtime Defense v1.7.0 Final Security Validation](https://github.com/moinsk91/agent-black-box/actions/workflows/runtime-defense-ci.yml/badge.svg)](https://github.com/moinsk91/agent-black-box/actions/workflows/runtime-defense-ci.yml)
+[![Runtime Defense v1.7.1 Final Blocker Resolution & RC1 Validation](https://github.com/moinsk91/agent-black-box/actions/workflows/runtime-defense-ci.yml/badge.svg)](https://github.com/moinsk91/agent-black-box/actions/workflows/runtime-defense-ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
 **Open-source AI agent security forensics, causal observability, cooperative Generic MCP Security Gateway, Python & TypeScript Runtime Defense SDKs (`v0.5.0`), ABBX CLI (`v0.8.0`), temporal authority & blast-radius intelligence, controlled synthetic swarm containment, and multi-agent incident investigation by [ABBX AI](https://abbxai.com) (Syntral Technologies LLC).**
@@ -12,8 +12,8 @@ Official Website: [https://abbxai.com](https://abbxai.com) · Stable Release: [`
 **Agent Black Box** records structured security telemetry across multi-agent delegations, Model Context Protocol (MCP) tool calls, untrusted external inputs, and backend state mutations—projecting them into a **Neo4j causal & authority graph**, evaluating deterministic **security detections**, correlating **incidents**, and exposing both an interactive **Next.js investigation console** and the read-only **ABBX CLI (`abbx v0.8.0`)** backed by the dedicated **65-endpoint Operator API (`/operator/v1/*`)**.
 
 > **Important Release & Safety Disclosures:**
-> - **Evaluation Software vs. Enterprise Production Guarantees:** Agent Black Box is an open-source security forensics and cooperative runtime defense evaluation platform. It does **not** claim independent external security audit completion, enterprise compliance certifications, zero false positives in production, or shared-database multi-tenant isolation (`ABB_DEPLOYMENT_TOPOLOGY=shared_multi_tenant` is explicitly rejected; deploy isolated per-tenant stacks — see [SECURITY.md](SECURITY.md)).
-> - **Observation-Only Default & Locked Production Enforcement:** Default operation is strictly **observation-only** (`OBSERVE`). `SHADOW` mode records non-interfering counterfactual policy simulations. Production autonomous enforcement is **permanently locked** across all production profiles (`APP_ENV`, `ABB_DEPLOYMENT_PROFILE`, `ABB_PRODUCTION_LOCK_SEAL`) with no unlock flag.
+> - **Evaluation Software vs. Enterprise Production Guarantees:** Agent Black Box is an open-source security forensics and cooperative runtime defense evaluation platform. It does **not** claim independent external security audit completion, enterprise compliance certifications, zero false positives in production, multi-node database HA (only single-primary PostgreSQL restart reconnection and small-dataset disposable `pg_dump`/`neo4j-admin` backup/restore are validated), or shared-database multi-tenant isolation (`ABB_DEPLOYMENT_TOPOLOGY=shared_multi_tenant` is explicitly rejected; deploy isolated per-tenant stacks — see [SECURITY.md](SECURITY.md)).
+> - **Observation-Only Default & Configuration-Guarded Production Lock:** Default operation is strictly **observation-only** (`OBSERVE`). `SHADOW` mode records non-interfering counterfactual policy simulations (`0` actual downstream execution alterations; on `v171_onboarding_eval_v1`, mapped/onboarded legitimate controls have `0/18` false positives while `6/6` non-onboarded unmapped tools fail closed in simulation, yielding `6/24 = 25.0%` overall simulated blocking). Production autonomous enforcement is **permanently locked** across all production profiles (`APP_ENV`, `ABB_DEPLOYMENT_PROFILE`, `ABB_PRODUCTION_LOCK_SEAL`) with no unlock flag; note that synthetic enforcement code and `/admin/defense/v1/*` routes are **configuration-guarded** inside the shared image (`artifact_level_code_exclusion=False`), not compiled out as a separate binary artifact.
 > - **Cooperative Integration Boundary:** Runtime defense protects **only** explicitly integrated cooperative MCP servers and SDK-wrapped tools. Unmanaged agents, unintegrated tools, and direct backend bypasses outside the documented topology are not protected.
 > - **Synthetic Demonstrations & Mock Identity Adapters:** Bundled demos (`Invoice 7281` and `run_swarm_demo_001`) use synthetic data. Microsoft Entra ID, Okta, and Cloudflare Access identity containment adapters are validated against local contract mocks only (not live enterprise tenants).
 
@@ -229,7 +229,7 @@ python3 scripts/day14_demo.py
 # http://127.0.0.1:3000
 ```
 
-### 2. Install & Run ABBX CLI (`abbx-cli` v0.4.0) & Runtime Defense SDKs
+### 2. Install & Run ABBX CLI (`abbx-cli` v0.8.0) & Runtime Defense SDKs (`v0.5.0`)
 
 > **CLI vs. Backend Distinction:** `./scripts/install-cli.sh` installs **only** the user-space `abbx` terminal client (via `pipx` or an isolated `~/.local/share/abbx-cli/venv` fallback, with zero `sudo` and zero shell-profile edits unless `--consent-modify-path` is passed). It does **not** install or modify Docker containers.
 
@@ -275,10 +275,10 @@ Full CLI documentation:
 
 | Component / Platform | Supported Version / Target | Verification Status |
 | :--- | :--- | :--- |
-| **Backend Stack (`docker-compose.yml`)** | Docker Engine 24+ / Compose v2, Python 3.12 (`alpine`), Node.js 22 (`next@16.3.8`), PostgreSQL 16, Neo4j 5 | **CI Tested** (`Clean-host validation` on `ubuntu-latest`) |
+| **Backend Stack (`docker-compose.yml`)** | Docker Engine 24+ / Compose v2, Python 3.12 (`alpine`), Node.js 22 (`next@16.5.3`), PostgreSQL 16 (`16.16`), Neo4j 5 | **CI Tested** (`Clean-host validation` on `ubuntu-latest`) |
 | **ABBX CLI — Ubuntu LTS** | Python `3.11`, `3.12`, `3.13` (`x86_64`; pure-Python `ARM64` wheel) | **CI Tested** (`ABBX CLI Multi-OS Validation` + live Docker integration) |
 | **ABBX CLI — Windows PowerShell** | Python `3.11`, `3.12`, `3.13` (`x86_64`) | **Locally & CI Tested** (`windows-latest`) |
-| **ABBX CLI — macOS** | Python `3.11`, `3.12`, `3.13` (`ARM64` Apple Silicon / `x86_64`) | **CI Tested** (`macos-latest`) |
+| **ABBX CLI — macOS** | Python `3.12` validated in CI; Python `3.11`–`3.13` pure-Python wheel (`x86_64` / `ARM64`) | **CI Tested** (`macos-15-intel` macOS 15.8.3) |
 | **ABBX CLI — Debian, Kali, Arch, WSL2** | Python `3.11+` (`pipx` / `venv` via `scripts/install-cli.sh`, PEP 668 compliant) | **Target Supported** (pure-Python wheel; dedicated per-distro runners planned) |
 
 ---

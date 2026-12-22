@@ -164,7 +164,10 @@ def main() -> int:
                 "read_only": bool(spec.get("read_only")), "cap_drop": spec.get("cap_drop") or [],
             })
         if not args.skip_build:
-            run(["docker", "compose", *_f_args(cfiles), "--env-file", str(env_file), "build", "--quiet"], check=False, timeout=3000)
+            bproc = run(["docker", "compose", *_f_args(cfiles), "--env-file", str(env_file), "build"], check=False, timeout=3000)
+            if bproc.returncode != 0:
+                print(f"WARNING: compose build for {cf} returned {bproc.returncode}: {bproc.stderr[-800:]}", file=sys.stderr, flush=True)
+                raise RuntimeError(f"docker compose build failed for {cf}")
     for row in inventory:
         if not row["built_from_source"] and not args.skip_build:
             row["pull_returncode"] = run(["docker", "pull", "--quiet", row["image_ref"]], check=False, timeout=900).returncode
@@ -200,16 +203,32 @@ def main() -> int:
     scanner = {"image": TRIVY_IMAGE, "version_output": ver.strip()}
 
     scans: dict[str, dict[str, Any]] = {}
+    trivy_db_flags = [
+        "--db-repository", "ghcr.io/aquasecurity/trivy-db:2,public.ecr.aws/aquasecurity/trivy-db:2",
+        "--java-db-repository", "ghcr.io/aquasecurity/trivy-java-db:1,public.ecr.aws/aquasecurity/trivy-java-db:1",
+        "--timeout", "15m",
+    ]
     for idx, (iid, ent) in enumerate(sorted(by_id.items())):
         label = re.sub(r"[^A-Za-z0-9_.-]+", "_", ent["refs"][0])[:60] + f"_{iid[7:19]}"
         t0 = time.time()
-        pj = trivy_run(["image", "--scanners", "vuln", "--severity", ",".join(SEVERITIES), "--format", "json",
-                        "--output", f"/out/{label}.trivy.json", "--quiet", iid], cache, out_dir)
-        ps = trivy_run(["image", "--format", "cyclonedx", "--output", f"/out/{label}.cdx.json", "--quiet", iid], cache, out_dir)
+        pj = trivy_run(["image", "--scanners", "vuln", *trivy_db_flags, "--severity", ",".join(SEVERITIES), "--format", "json",
+                        "--output", f"/out/{label}.trivy.json", iid], cache, out_dir)
+        if pj.returncode != 0:
+            time.sleep(5)
+            pj = trivy_run(["image", "--scanners", "vuln", *trivy_db_flags, "--severity", ",".join(SEVERITIES), "--format", "json",
+                            "--output", f"/out/{label}.trivy.json", iid], cache, out_dir)
+        ps = trivy_run(["image", "--timeout", "15m", "--format", "cyclonedx", "--output", f"/out/{label}.cdx.json", iid], cache, out_dir)
+        if ps.returncode != 0:
+            time.sleep(5)
+            ps = trivy_run(["image", "--timeout", "15m", "--format", "cyclonedx", "--output", f"/out/{label}.cdx.json", iid], cache, out_dir)
         jf, sf = out_dir / f"{label}.trivy.json", out_dir / f"{label}.cdx.json"
         entry: dict[str, Any] = {"label": label, "scan_returncode": pj.returncode, "sbom_returncode": ps.returncode,
                                  "scan_seconds": round(time.time() - t0, 1), "scan_report": jf.name if jf.exists() else None,
                                  "sbom": sf.name if sf.exists() else None}
+        if pj.returncode != 0:
+            entry["scan_stderr_tail"] = (pj.stderr or "")[-600:]
+        if ps.returncode != 0:
+            entry["sbom_stderr_tail"] = (ps.stderr or "")[-600:]
         if jf.exists():
             doc = json.loads(jf.read_text(encoding="utf-8"))
             entry["summary"] = summarize_trivy(doc)

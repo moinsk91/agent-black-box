@@ -134,9 +134,14 @@ def main() -> int:
 
     dump_dir = Path(tempfile.mkdtemp(prefix=f"abbx_{run_id}_"))
     os.chmod(dump_dir, 0o777)
+    pg_image_tag = f"agent-black-box-postgres:v171-dr-{run_id}"
 
     try:
-        # 1. Start disposable source PostgreSQL 16 and Neo4j 5 containers
+        # 1. Build the remediated ABBX PostgreSQL 16 image from infrastructure/postgres/Dockerfile.p8-osfix
+        #    so migrations, pg_dump/pg_restore, and rapid failover validate the exact hardened release image.
+        _run(["docker", "build", "-f", str(ROOT / "infrastructure" / "postgres" / "Dockerfile.p8-osfix"), "-t", pg_image_tag, str(ROOT)])
+
+        # Start disposable source PostgreSQL 16 (hardened image) and Neo4j 5 containers
         _run([
             "docker", "run", "-d", "--name", pg_src,
             "--label", f"abbx.ci_run_id={run_id}",
@@ -144,7 +149,7 @@ def main() -> int:
             "-e", "POSTGRES_USER=agentbb",
             "-e", f"POSTGRES_PASSWORD={pg_pass}",
             "-p", f"127.0.0.1:{pg_src_port}:5432",
-            "postgres:16-alpine",
+            pg_image_tag,
         ])
         _run(["docker", "volume", "create", "--label", f"abbx.ci_run_id={run_id}", vol_neo_src])
         _run([
@@ -391,7 +396,7 @@ def main() -> int:
         pg_dump_bytes = pg_dump_host.stat().st_size
         assert pg_dump_bytes > 4096
 
-        # Restore into brand-new disposable PostgreSQL 16 container
+        # Restore into brand-new disposable PostgreSQL 16 container (hardened image)
         _run([
             "docker", "run", "-d", "--name", pg_dst,
             "--label", f"abbx.ci_run_id={run_id}",
@@ -399,7 +404,7 @@ def main() -> int:
             "-e", "POSTGRES_USER=agentbb",
             "-e", f"POSTGRES_PASSWORD={pg_pass}",
             "-p", f"127.0.0.1:{pg_dst_port}:5432",
-            "postgres:16-alpine",
+            pg_image_tag,
         ])
         _wait_pg(pg_dst, "agentbb", "agent_black_box_restored")
 
@@ -728,6 +733,7 @@ def main() -> int:
             _run(["docker", "rm", "-f", cname], check=False)
         for vname in (vol_neo_src, vol_neo_dst):
             _run(["docker", "volume", "rm", "-f", vname], check=False)
+        _run(["docker", "rmi", "-f", pg_image_tag], check=False)
         shutil.rmtree(dump_dir, ignore_errors=True)
 
 

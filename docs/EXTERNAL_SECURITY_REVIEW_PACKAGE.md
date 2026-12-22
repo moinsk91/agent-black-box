@@ -1,6 +1,6 @@
-# ABBX AI — External Security Review Package (`v1.7.0` / `v2.0.0-rc1` Candidate)
+# ABBX AI — External Security Review Package (`v1.7.1` / `v2.0.0-rc1` Candidate)
 
-> **Status Disclosure:** This package prepares Agent Black Box (`v2.0.0-rc1` candidate on branch `feature/v1.7.0-final-security-validation`) for an **independent external security assessment (`Mandatory Production Gate G13`)**. **No independent external security audit has occurred to date.** Internal unit, adversarial, and CI validations must not be represented as external third-party assurance.
+> **Status Disclosure:** This package prepares Agent Black Box (`v2.0.0-rc1` candidate on branch `feature/v1.7.1-release-blocker-resolution`) for an **independent external security assessment (`Mandatory Production Gate G13`)**. **No independent external security audit has occurred to date.** Internal unit, adversarial, and CI validations (`F-01`, `F-01b`, `F-02`..`F-09` = 10 individual findings across 9 numbered v1.7.0 groups, plus `F-10`..`F-13` = 4 individual v1.7.1 findings; 14 individual findings total) must not be represented as external third-party assurance.
 
 ---
 
@@ -26,7 +26,7 @@
 
 ## 2. Known Architectural Assumptions & Residual Risks for Reviewers
 
-1. **Host Administrator Trust Boundary:** Software-level production locks prevent configuration-driven activation of synthetic enforcement, but cannot stop a privileged host/container root administrator who modifies code or container images.
+1. **Configuration-Guarded vs. Artifact-Excluded Production Lock:** Synthetic enforcement modules and `/admin/defense/v1/*` routes ship inside the shared container image (`artifact_level_code_exclusion=False`) and are blocked via multi-signal startup/runtime configuration guards (`configuration_guarded=True`). Software-level guards cannot stop a privileged host/container root administrator who mutates runtime environment variables, source code, or container images.
 2. **Single-Tenant Legacy Stores:** Shared-database multi-tenant deployment is `NO-GO` until Neo4j `:Entity` keys and SQLite detection/incident stores are partitioned by `tenant_id` or replaced by tenant-isolated schemas.
 3. **Checkpoint Signing Key Custody:** `SignedEvidenceCheckpointLedger` detects database row tampering or tail truncation only if the HMAC key is stored outside the database write domain (e.g., KMS/HSM or separate read-only secret mount).
 4. **Cooperative Gateway Assumption:** Agents or tools not routed through `GenericMcpSecurityGateway` (or backends left reachable on unrestricted networks) bypass runtime policy evaluation.
@@ -44,11 +44,14 @@ gitleaks dir . --redact
 PYTHONPATH=. pytest -v \
   tests/test_internal_auth.py \
   tests/test_cloudflare_access_auth.py \
+  tests/test_v171_pool_liveness.py \
   tests/adversarial/test_v150_adversarial_regression.py \
   tests/adversarial/test_v160_integrated_security_regression.py \
-  tests/adversarial/test_v170_final_security_validation.py
+  tests/adversarial/test_v170_final_security_validation.py \
+  tests/adversarial/test_v171_release_blocker_resolution.py
 
-# 3. Disposable Linux Docker container/network isolation & actual pg_dump/neo4j-admin DR suites
+# 3. Disposable Linux Docker container/network isolation, actual pg_dump/neo4j-admin DR + failover, and all-image Trivy/SBOM scan
 PYTHONPATH=. python3 scripts/verify_ci_container_network_isolation.py
 PYTHONPATH=. python3 scripts/verify_ci_actual_db_backup_restore_and_failover.py
+PYTHONPATH=. python3 scripts/release_image_inventory_and_scan.py --out-dir /tmp/abbx-image-scans
 ```

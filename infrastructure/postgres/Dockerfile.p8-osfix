@@ -1,1 +1,45 @@
-FROM postgres:16-alpine
+# ABBX AI PostgreSQL 16 Hardened Image (v1.7.1 Batch 7 Remediation)
+#
+# Remediates all 33 original HIGH/CRITICAL findings in upstream postgres:16-alpine:
+# 1. Pins official upstream builders and runtime bases by immutable manifest digest (PostgreSQL 16.16, no major bump).
+# 2. Applies signed Alpine 3.25 patch upgrades (`apk upgrade --no-cache`) fixing busybox/busybox-binsh/ssl_client
+#    CVE-2026-124747 (1.38.0-r9 -> 1.38.0-r12).
+# 3. Rebuilds official `github.com/tianon/gosu` 1.20 from SHA-256-verified upstream source tarball using
+#    official `golang:1.27-alpine` (Go >= 1.27.5), replacing `/usr/local/bin/gosu` (which upstream built with Go 1.24.6,
+#    triggering CVE-2025-68121 CRITICAL and 29 HIGH Go stdlib advisories). Build symbols are intentionally kept
+#    unstripped (`-ldflags "-d -w"`, omitting `-s`) so Trivy and govulncheck can audit Go buildinfo transparently.
+#
+# Digest update procedure:
+#   Resolve the latest official `library/postgres:16-alpine` and `library/golang:1.27-alpine` manifest digests from
+#   Docker Hub Registry v2, update the SHA-256 pins below, re-run `scripts/release_image_inventory_and_scan.py` and
+#   `scripts/verify_ci_actual_db_backup_restore_and_failover.py`, and commit only after 0 CRITICAL findings and
+#   passing pg_dump/pg_restore + rapid restart failover checks.
+
+FROM golang@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS gosu-builder
+
+ARG GOSU_VERSION=1.20
+ARG GOSU_TARBALL_SHA256=207a2045e890d3ca3326027c5f585733085960b401a49dbc00e3bb628c054cf8
+
+ENV CGO_ENABLED=0
+
+RUN set -eux; \
+    wget -qO /tmp/gosu.tar.gz "https://github.com/tianon/gosu/archive/refs/tags/${GOSU_VERSION}.tar.gz"; \
+    echo "${GOSU_TARBALL_SHA256}  /tmp/gosu.tar.gz" | sha256sum -c -; \
+    mkdir -p /src; \
+    tar -xzf /tmp/gosu.tar.gz -C /src --strip-components=1; \
+    cd /src; \
+    go build -v -trimpath -ldflags "-d -w" -o /out/gosu .; \
+    /out/gosu --version; \
+    /out/gosu nobody id
+
+FROM postgres@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+
+RUN apk upgrade --no-cache
+
+COPY --from=gosu-builder /out/gosu /usr/local/bin/gosu
+
+RUN set -eux; \
+    chmod 0755 /usr/local/bin/gosu; \
+    gosu --version; \
+    gosu postgres postgres --version; \
+    gosu postgres pg_isready --version
