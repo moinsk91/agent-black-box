@@ -558,7 +558,7 @@ def main() -> int:
         pg_restart_recovery_ms = round((time.perf_counter() - t_failover_0) * 1000.0, 2)
 
         # Replica B reconciles the interrupted in-flight action left in EXECUTION_STARTED across DB restart
-        reconciled = jrn_rep_b.reconcile_interrupted_executions()
+        reconciled = jrn_rep_b.reconcile_interrupted_executions(recover_all_in_flight_on_startup=True)
         assert reconciled.interrupted_executions_marked_unknown >= 1
         unknown_rows = jrn_rep_a.list_unknown_outcomes(run_id="run_dr_v170_001")
         assert any(u.action_id == "act_multi_replica_race_01" and u.state == ExecutionState.OUTCOME_UNKNOWN for u in unknown_rows)
