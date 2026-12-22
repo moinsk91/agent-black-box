@@ -59,15 +59,25 @@ class ProductionHardeningError(RuntimeError):
 # ---------------------------------------------------------------------------
 
 IMMUTABLE_PRODUCTION_PROFILES: frozenset[str] = frozenset({"production", "prod", "hosted-prod", "live"})
+PRODUCTION_PROFILE_PREFIXES: tuple[str, ...] = ("prod-", "prod_", "production-", "production_", "hosted-prod-", "hosted-prod_", "live-", "live_")
 SYNTHETIC_ISSUER_MARKERS: tuple[str, ...] = (".synthetic.", "synthetic.abbx.local", "mock-idp", "test-harness")
 
 
+def _matches_production_token(token: str) -> bool:
+    return token in IMMUTABLE_PRODUCTION_PROFILES or token.startswith(PRODUCTION_PROFILE_PREFIXES)
+
+
 class ProductionEnforcementLockGuard:
-    """Defense-in-depth production lock (Batch 14).
+    """Defense-in-depth production lock (Batch 14; v1.7.1 Batch 10 recheck).
 
     Does NOT rely solely on APP_ENV: checks APP_ENV, ABB_DEPLOYMENT_PROFILE, ABB_PRODUCTION_LOCK_SEAL,
     rejects synthetic credential issuers in production profiles, disables test-admin routes, and
     rejects startup if incompatible enforcement flags are configured in production.
+
+    Honest boundary disclosure: synthetic active enforcement code paths and test-admin FastAPI routes
+    are packaged in the shared Python module/container tree (`artifact_level_code_exclusion=False`)
+    and enforced via fail-closed runtime/startup configuration guards (`configuration_guarded=True`)
+    with no unlock flag.
     """
 
     @staticmethod
@@ -77,8 +87,8 @@ class ProductionEnforcementLockGuard:
         dep_prof = src.get("ABB_DEPLOYMENT_PROFILE", "").strip().lower()
         lock_seal = src.get("ABB_PRODUCTION_LOCK_SEAL", "").strip().lower()
         return (
-            app_env in IMMUTABLE_PRODUCTION_PROFILES
-            or dep_prof in IMMUTABLE_PRODUCTION_PROFILES
+            _matches_production_token(app_env)
+            or _matches_production_token(dep_prof)
             or lock_seal in {"1", "true", "enforced", "locked"}
         )
 
@@ -121,6 +131,10 @@ class ProductionEnforcementLockGuard:
             "configured_runtime_mode": runtime_mode.upper(),
             "autonomous_enforcement_locked": True,
             "test_admin_routes_accessible": (not is_prod) and test_admin,
+            "separation_mechanism": "configuration_guarded_runtime_and_startup_lock",
+            "configuration_guarded": True,
+            "artifact_level_code_exclusion": False,
+            "production_unlock_mechanism_exists": False,
         }
 
     @classmethod

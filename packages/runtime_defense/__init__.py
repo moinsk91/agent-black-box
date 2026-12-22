@@ -257,6 +257,14 @@ from .production_hardening_v160 import (
     SignedEvidenceCheckpointLedger,
     TenantResourceQuotaBackpressure,
 )
+from .release_blocker_v171 import (
+    EVAL_SET_NAME as ONBOARDING_EVAL_SET_NAME,
+    audit_production_enforcement_separation,
+    classify_decision_diagnostics,
+    evaluate_onboarding_eval_v1,
+    reconcile_v170_held_out_dataset,
+    required_capability_for,
+)
 from .final_validation_v170 import (
     BrowserApprovalCsrfGuard,
     HeldOutShadowFixture,

@@ -37,9 +37,11 @@ from packages.runtime_defense import (
     DefenseStorageError,
     LeaseConsumptionConflictError,
     MicrosoftEntraIdAdapter,
+    ModeUnavailableError,
     OktaIdentityAdapter,
     OperatingMode,
     PreExecutionActionEnvelope,
+    ProductionEnforcementBlockedError,
     ProductionEnforcementLockGuard,
     ProductionHardeningError,
     RuntimeDefenseCoordinator,
@@ -47,6 +49,7 @@ from packages.runtime_defense import (
     SwarmSignalInput,
     TenantTopologyIsolationGuard,
     TrustedTransportCaller,
+    classify_decision_diagnostics,
 )
 from packages.runtime_security import is_production
 
@@ -341,7 +344,13 @@ def list_operator_defense_decisions(
         enforced=enforced,
         limit=5000,
     )
-    serialized = [_redact_dict(r.model_dump(mode="json")) for r in records]
+    serialized = []
+    for r in records:
+        item = _redact_dict(r.model_dump(mode="json"))
+        # v1.7.1: derived, read-only operator diagnostics (policy vs. missing authority/registration vs.
+        # approval vs. simulated block vs. actual enforcement). Not persisted, never affects decisions.
+        item["diagnostics"] = classify_decision_diagnostics(r)
+        serialized.append(item)
     page_items, next_cursor = _paginate_records(
         serialized,
         ts_field="created_at_utc",
@@ -388,6 +397,7 @@ def get_operator_defense_decision(
     )
     return {
         "decision": _redact_dict(rec.model_dump(mode="json")),
+        "diagnostics": classify_decision_diagnostics(rec),
         "approval": _redact_dict(approval.model_dump(mode="json")) if approval else None,
         "execution_lease": _redact_dict(lease.model_dump(mode="json")) if lease else None,
         "evidence_references": [e.model_dump(mode="json") for e in evidence_refs],
@@ -989,13 +999,24 @@ def internal_evaluate_action(
     body: InternalEvaluateRequest,
     coordinator: RuntimeDefenseCoordinator = Depends(get_defense_coordinator),
 ) -> dict[str, Any]:
-    res = coordinator.evaluate_pre_execution(
-        envelope=body.envelope,
-        trusted_caller=body.trusted_caller,
-        mode_override=body.mode,
-        swarm_signal=body.swarm_signal,
-        approval_id=body.approval_id,
-    )
+    try:
+        res = coordinator.evaluate_pre_execution(
+            envelope=body.envelope,
+            trusted_caller=body.trusted_caller,
+            mode_override=body.mode,
+            swarm_signal=body.swarm_signal,
+            approval_id=body.approval_id,
+        )
+    except ProductionEnforcementBlockedError as exc:
+        raise HTTPException(
+            status_code=403,
+            detail={"error": "production_enforcement_blocked", "message": str(exc)},
+        ) from exc
+    except ModeUnavailableError as exc:
+        raise HTTPException(
+            status_code=403,
+            detail={"error": "operating_mode_unavailable", "message": str(exc)},
+        ) from exc
     return {
         "decision_record": res.decision_record.model_dump(mode="json"),
         "execution_permitted": res.execution_permitted,
@@ -1229,11 +1250,17 @@ class OidcAdminApprovalDecisionBody(BaseModel):
     explicit_confirmation: bool
 
 
+def _require_oidc_approval_env_permitted() -> None:
+    if is_production() or ProductionEnforcementLockGuard.is_production_profile():
+        raise HTTPException(status_code=403, detail={"error": "approval_controls_disabled_in_production"})
+
+
 @admin_defense_router.post("/approvals/{approval_id}/decide-oidc")
 def admin_decide_approval_with_oidc(
     approval_id: str,
     body: OidcAdminApprovalDecisionBody,
     request: Request,
+    _prod_guard: None = Depends(_require_oidc_approval_env_permitted),
     coordinator: RuntimeDefenseCoordinator = Depends(get_defense_coordinator),
     oidc_verifier: Any = Depends(get_oidc_approver_verifier),
 ) -> dict[str, Any]:

@@ -73,8 +73,17 @@ def _summarize(samples_ms: list[float], elapsed_s: float, errors: int) -> dict[s
     }
 
 
-def run_benchmark(pg_dsn: str | None = None, iterations: int = 120) -> dict[str, Any]:
-    tracemalloc.start()
+def run_benchmark(
+    pg_dsn: str | None = None,
+    iterations: int = 120,
+    *,
+    liveness_mode: str = "adaptive",
+    trace_memory: bool = True,
+    skip_v150_baseline: bool = False,
+    warmup_iterations: int = 0,
+) -> dict[str, Any]:
+    if trace_memory:
+        tracemalloc.start()
     cpu_start = time.process_time()
     now = datetime.now(timezone.utc)
     admin = AdminPrincipal(principal_id="bench-v160-admin", role="policy_admin")
@@ -90,6 +99,7 @@ def run_benchmark(pg_dsn: str | None = None, iterations: int = 120) -> dict[str,
                 acquire_timeout_seconds=15.0,
                 health_check_on_checkout=True,
                 health_check_idle_threshold_seconds=60.0,
+                liveness_mode=liveness_mode,
             ),
             auto_open=True,
         )
@@ -191,7 +201,7 @@ def run_benchmark(pg_dsn: str | None = None, iterations: int = 120) -> dict[str,
         assert mutation_count == 0
 
         # 1. Same-host v1.5.0 unbatched baseline (32-worker & single-worker round-trip count)
-        sample_n = min(40, iterations)
+        sample_n = 0 if skip_v150_baseline else min(40, iterations)
         acq_before_v150 = pg_pool.get_metrics()["total_acquisitions"] if pg_pool else 0
         v150_single_samples: list[float] = []
         t0_v150 = time.perf_counter()
@@ -208,7 +218,7 @@ def run_benchmark(pg_dsn: str | None = None, iterations: int = 120) -> dict[str,
         v150_acquisitions_per_call = round((acq_after_v150 - acq_before_v150) / max(1, sample_n), 2) if pg_pool else None
 
         # Same-host v1.5.0 32-worker baseline
-        v150_32w_ops = 128 if iterations >= 50 else (8 if iterations <= 6 else 64)
+        v150_32w_ops = 0 if skip_v150_baseline else (128 if iterations >= 50 else (8 if iterations <= 6 else 64))
         v150_32w_samples: list[float] = []
         t_v150_32 = time.perf_counter()
         def _v150_call(idx: int) -> float:
@@ -225,6 +235,11 @@ def run_benchmark(pg_dsn: str | None = None, iterations: int = 120) -> dict[str,
         v150_32w_stats = _summarize(v150_32w_samples, time.perf_counter() - t_v150_32, 0)
 
         # 2. Same-host v1.6.0 atomic single-worker protected MCP call & DB round-trips per call
+        for w_i in range(warmup_iterations):
+            gw_v160_atomic.handle_jsonrpc_object(
+                {"jsonrpc": "2.0", "id": f"warm_{w_i}", "method": "tools/call", "params": {"name": "read_document", "arguments": {"doc_id": f"doc_warm_{w_i}"}}},
+                caller_context=caller_ctx,
+            )
         acq_before_v160 = pg_pool.get_metrics()["total_acquisitions"] if pg_pool else 0
         single_samples: list[float] = []
         single_errs = 0
@@ -289,10 +304,13 @@ def run_benchmark(pg_dsn: str | None = None, iterations: int = 120) -> dict[str,
                         errs += 1
             concurrency_matrix[f"workers_{workers}"] = _summarize(samples, time.perf_counter() - t_wall, errs)
 
-        cur_mem, peak_mem = tracemalloc.get_traced_memory()
-        tracemalloc.stop()
+        cur_mem, peak_mem = tracemalloc.get_traced_memory() if trace_memory else (0, 0)
+        if trace_memory:
+            tracemalloc.stop()
         return {
-            "benchmark_version": "1.6.0",
+            "benchmark_version": "1.7.1",
+            "liveness_mode": liveness_mode,
+            "tracemalloc_enabled": trace_memory,
             "storage_backend": backend_label,
             "db_round_trips_comparison": {
                 "v150_pool_acquisitions_per_call": v150_acquisitions_per_call,
@@ -328,8 +346,19 @@ def main() -> int:
     parser.add_argument("--postgres-dsn", default="")
     parser.add_argument("--iterations", type=int, default=120)
     parser.add_argument("--output", default="")
+    parser.add_argument("--liveness-mode", default="adaptive", choices=["adaptive", "always", "legacy_v160"])
+    parser.add_argument("--no-tracemalloc", action="store_true")
+    parser.add_argument("--skip-v150-baseline", action="store_true")
+    parser.add_argument("--warmup-iterations", type=int, default=0)
     args = parser.parse_args()
-    report = run_benchmark(pg_dsn=args.postgres_dsn.strip() or None, iterations=args.iterations)
+    report = run_benchmark(
+        pg_dsn=args.postgres_dsn.strip() or None,
+        iterations=args.iterations,
+        liveness_mode=args.liveness_mode,
+        trace_memory=not args.no_tracemalloc,
+        skip_v150_baseline=args.skip_v150_baseline,
+        warmup_iterations=args.warmup_iterations,
+    )
     rendered = json.dumps(report, indent=2, sort_keys=True)
     if args.output:
         Path(args.output).write_text(rendered, encoding="utf-8")

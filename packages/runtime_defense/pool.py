@@ -42,6 +42,14 @@ class DefensePoolConfig:
     max_idle_seconds: float = 300.0
     health_check_on_checkout: bool = True
     health_check_idle_threshold_seconds: float = 15.0
+    # v1.7.1: checkout liveness policy.
+    #   "adaptive"    (default) non-blocking socket peek only when a connection has been idle for
+    #                 >= liveness_peek_idle_threshold_seconds, was last used before the most recent
+    #                 confirmed connection-loss epoch, or is brand new. Hot connections skip the peek.
+    #   "always"      v1.7.0 behaviour: peek on every checkout.
+    #   "legacy_v160" v1.6.0 behaviour (no peek): BENCHMARK BASELINE ONLY, never a production profile.
+    liveness_mode: str = "adaptive"
+    liveness_peek_idle_threshold_seconds: float = 0.25
 
     def validated(self) -> DefensePoolConfig:
         min_s = max(1, int(self.min_size))
@@ -54,6 +62,10 @@ class DefensePoolConfig:
             max_idle_seconds=max(5.0, float(self.max_idle_seconds)),
             health_check_on_checkout=bool(self.health_check_on_checkout),
             health_check_idle_threshold_seconds=max(0.0, float(self.health_check_idle_threshold_seconds)),
+            liveness_mode=(
+                self.liveness_mode if self.liveness_mode in {"adaptive", "always", "legacy_v160"} else "adaptive"
+            ),
+            liveness_peek_idle_threshold_seconds=max(0.0, float(self.liveness_peek_idle_threshold_seconds)),
         )
 
 
@@ -145,6 +157,12 @@ class DefenseConnectionPool:
         self._backend_driver = "uninitialized"
         self._pg_pool: Any = None
         self._conn_last_used: dict[int, float] = {}
+        # v1.7.1 liveness telemetry & confirmed-connection-loss epoch (monotonic seconds).
+        self._invalidation_epoch: float = 0.0
+        self._liveness_peeks: int = 0
+        self._liveness_fast_skips: int = 0
+        self._liveness_full_checks: int = 0
+        self._stale_eviction_epochs: int = 0
         self._fallback_queue: queue.LifoQueue[tuple[Any, float]] | None = None
         self._fallback_created: int = 0
 
@@ -185,43 +203,8 @@ class DefenseConnectionPool:
                 import psycopg_pool  # type: ignore[import-not-found]
                 from psycopg.rows import dict_row
 
-                threshold = self._config.health_check_idle_threshold_seconds
-                last_used_map = self._conn_last_used
-
-                import select
-                from psycopg import pq
-
-                def _idle_aware_check(conn: Any) -> None:
-                    now_m = time.monotonic()
-                    last_m = last_used_map.get(id(conn), 0.0)
-                    # Non-blocking OS socket readiness peek: on an idle PostgreSQL connection between
-                    # transactions, any readable byte/EOF means server sent AdminShutdown/NOTIFY/FIN.
-                    pgconn = getattr(conn, "pgconn", None)
-                    needs_full_check = False
-                    try:
-                        fd = conn.fileno()
-                        if fd >= 0:
-                            readable, _, exceptional = select.select([fd], [], [fd], 0.0)
-                            if readable or exceptional:
-                                needs_full_check = True
-                        if pgconn is not None:
-                            pgconn.consume_input()
-                            while pgconn.notifies() is not None:
-                                pass
-                            if pgconn.status != pq.ConnStatus.OK:
-                                needs_full_check = True
-                    except Exception:
-                        needs_full_check = True
-                    if (
-                        needs_full_check
-                        or conn.closed
-                        or getattr(conn, "broken", False)
-                        or (now_m - last_m) >= threshold
-                    ):
-                        psycopg_pool.ConnectionPool.check_connection(conn)
-                    last_used_map[id(conn)] = now_m
-
-                check_cb = _idle_aware_check if self._config.health_check_on_checkout else None
+                self._full_check = psycopg_pool.ConnectionPool.check_connection
+                check_cb = self._checkout_liveness if self._config.health_check_on_checkout else None
                 self._pg_pool = psycopg_pool.ConnectionPool(
                     conninfo=self._dsn,
                     min_size=self._config.min_size,
@@ -270,6 +253,94 @@ class DefenseConnectionPool:
                     f"Failed to open bounded PostgreSQL connection pool: {exc.__class__.__name__}"
                 ) from exc
 
+    # ------------------------------------------------------------------
+    # v1.7.1 adaptive checkout liveness (replaces v1.7.0 unconditional per-checkout peek)
+    # ------------------------------------------------------------------
+    _full_check: Any = None  # set in open(); overridable in unit tests
+
+    @staticmethod
+    def _socket_is_suspect(conn: Any) -> bool:
+        """Non-blocking peek: any readable byte / EOF / bad status on an idle connection is suspect.
+
+        Between transactions a healthy idle PostgreSQL connection has nothing to read, so readable
+        data means server-initiated AdminShutdown, FIN/RST, or an async NOTIFY needing a full check.
+        """
+        import select
+
+        try:
+            fd = conn.fileno()
+            if fd >= 0:
+                readable, _, exceptional = select.select([fd], [], [fd], 0.0)
+                if readable or exceptional:
+                    return True
+            pgconn = getattr(conn, "pgconn", None)
+            if pgconn is not None:
+                from psycopg import pq
+
+                pgconn.consume_input()
+                while pgconn.notifies() is not None:
+                    pass
+                if pgconn.status != pq.ConnStatus.OK:
+                    return True
+        except Exception:
+            return True
+        return False
+
+    def _invalidate_pool_connections(self) -> None:
+        """Confirmed connection loss: force every pooled connection through a peek on next checkout."""
+        with self._metrics_lock:
+            self._invalidation_epoch = time.monotonic()
+            self._stale_eviction_epochs += 1
+
+    def _checkout_liveness(self, conn: Any) -> None:
+        """psycopg_pool `check` callback. Never retries or executes protected work.
+
+        Safety contract: the peek only narrows a TOCTOU window; it can never close it. A connection
+        lost between check and use fails closed at statement time (pre-dispatch: nothing executed;
+        post-dispatch: journal stays EXECUTION_STARTED and reconciles to OUTCOME_UNKNOWN, never retried).
+        """
+        cfg = self._config
+        mode = cfg.liveness_mode
+        now_m = time.monotonic()
+        key = id(conn)
+        last_map = self._conn_last_used
+        if len(last_map) > max(256, 8 * cfg.max_size):
+            last_map.clear()  # bounded; cleared entries just force one full validation per connection
+        last_m = last_map.get(key, 0.0)
+        idle = now_m - last_m
+        suspect = False
+        if mode == "legacy_v160":
+            pass
+        elif (
+            mode == "always"
+            or last_m <= self._invalidation_epoch
+            or idle >= cfg.liveness_peek_idle_threshold_seconds
+        ):
+            self._liveness_peeks += 1
+            suspect = self._socket_is_suspect(conn)
+        else:
+            self._liveness_fast_skips += 1
+        if (
+            suspect
+            or conn.closed
+            or getattr(conn, "broken", False)
+            or idle >= cfg.health_check_idle_threshold_seconds
+        ):
+            self._liveness_full_checks += 1
+            self._full_check(conn)
+        last_map[key] = now_m
+
+    @staticmethod
+    def _is_connection_loss(exc: BaseException, conn: Any) -> bool:
+        try:
+            import psycopg
+
+            if isinstance(exc, psycopg.OperationalError):
+                return True
+        except ImportError:
+            pass
+        return bool(getattr(conn, "closed", False) or getattr(conn, "broken", False))
+
     def _create_raw_psycopg_connection(self) -> Any:
         import psycopg
         from psycopg.rows import dict_row
@@ -315,8 +386,10 @@ class DefenseConnectionPool:
             self._restarts += 1
         self.open()
 
-    def _record_acquire(self, wait_ms: float) -> None:
+    def _record_acquire(self, wait_ms: float, *, health_checked: bool = False) -> None:
         with self._metrics_lock:
+            if health_checked:
+                self._health_checks_passed += 1
             self._in_use += 1
             if self._in_use > self._peak_in_use:
                 self._peak_in_use = self._in_use
@@ -348,15 +421,14 @@ class DefenseConnectionPool:
             try:
                 with self._pg_pool.connection(timeout=self._config.acquire_timeout_seconds) as conn:
                     wait_ms = (time.perf_counter_ns() - t0) / 1_000_000.0
-                    self._record_acquire(wait_ms)
-                    if self._config.health_check_on_checkout:
-                        with self._metrics_lock:
-                            self._health_checks_passed += 1
+                    self._record_acquire(wait_ms, health_checked=self._config.health_check_on_checkout)
                     rolled_back = False
                     try:
                         yield conn
-                    except Exception:
+                    except Exception as exc:
                         rolled_back = True
+                        if self._is_connection_loss(exc, conn):
+                            self._invalidate_pool_connections()
                         try:
                             conn.rollback()
                         except Exception:
@@ -512,6 +584,11 @@ class DefenseConnectionPool:
                 "contention_wait_events": self._contention_waits,
                 "health_checks_passed": self._health_checks_passed,
                 "health_check_failures": self._health_check_failures,
+                "liveness_mode": self._config.liveness_mode,
+                "liveness_peeks": self._liveness_peeks,
+                "liveness_fast_path_skips": self._liveness_fast_skips,
+                "liveness_full_checks": self._liveness_full_checks,
+                "connection_loss_invalidation_epochs": self._stale_eviction_epochs,
                 "rollbacks_on_error": self._rollbacks_on_error,
                 "restarts": self._restarts,
                 "acquire_latency_ms": {

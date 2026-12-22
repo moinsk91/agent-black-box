@@ -1,0 +1,10 @@
+{
+  "schedule_name": "v171-final-candidate-120m-reliability-soak",
+  "configured_duration_seconds": 7200.0,
+  "tick_interval_seconds": 15.0,
+  "batch_size_per_tick": 18,
+  "checkpoint_every_ticks": 16,
+  "include_unmapped_legitimate_controls": true,
+  "description": "Bounded 120-minute (2-hour) exact-final-candidate synthetic reliability soak covering mapped, onboarded third-party, and non-onboarded unmapped tools (simulated_only=True, enforced=False; does not constitute multi-week real-workload validation).",
+  "optional_long_run_template": false
+}

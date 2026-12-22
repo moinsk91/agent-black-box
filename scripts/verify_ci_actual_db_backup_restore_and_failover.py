@@ -101,6 +101,7 @@ def main() -> int:
         ExecutionJournalConflictError,
         ExecutionJournalManager,
         ExecutionState,
+        HardenedTransactionalOutboxWorker,
         InputTrustClassification,
         OperatingMode,
         PostgresRuntimeDefenseStore,
@@ -562,6 +563,117 @@ def main() -> int:
         assert reconciled.interrupted_executions_marked_unknown >= 1
         unknown_rows = jrn_rep_a.list_unknown_outcomes(run_id="run_dr_v170_001")
         assert any(u.action_id == "act_multi_replica_race_01" and u.state == ExecutionState.OUTCOME_UNKNOWN for u in unknown_rows)
+        assert reconciled.auto_retried_destructive_actions == 0
+
+        # ---------------------------------------------------------------
+        # v1.7.1 Batch 6: failover & crash-consistency regression against adaptive pool liveness
+        # ---------------------------------------------------------------
+        def _pg_restart() -> None:
+            _run(["docker", "restart", "-t", "1", pg_dst])
+            _wait_pg(pg_dst, "agentbb", "agent_black_box_restored")
+
+        def _count(sql: str, params: tuple[Any, ...] = ()) -> int:
+            with psycopg.connect(dst_dsn) as c2, c2.cursor() as cu2:
+                cu2.execute(sql, params)
+                return int(cu2.fetchone()[0])
+
+        def _start(j_mgr: ExecutionJournalManager, action_id: str) -> str:
+            try:
+                j_mgr.create_started_with_optional_lease_tx(
+                    action_id=action_id,
+                    action_fingerprint_sha256="e" * 64,
+                    run_id="run_dr_v170_001",
+                    session_id="sess_dr_01",
+                    agent_instance_id="agent_fin_01",
+                    server_id="mcp_accounting",
+                    tool_id="accounting.delete_invoice",
+                    operation="delete",
+                    resource_id="invoice_7281",
+                    is_destructive=True,
+                    decision_id=eval_dr.decision_record.decision_id,
+                )
+                return "STARTED"
+            except ExecutionJournalConflictError:
+                return "CONFLICT_BLOCKED"
+            except Exception as exc:  # fail-closed: pre-dispatch storage error => nothing may have executed
+                return f"FAILED_CLOSED:{type(exc).__name__}"
+
+        def _recover(j_mgr: ExecutionJournalManager, max_attempts: int = 4) -> int:
+            for n in range(1, max_attempts + 1):
+                try:
+                    j_mgr.list_entries(limit=1)
+                    return n
+                except Exception:
+                    time.sleep(0.2)
+            raise AssertionError("pool did not recover within bounded attempts")
+
+        # S1: hot (recently used) connections + rapid restart => fail closed or succeed, never partial/duplicate
+        for _ in range(6):
+            jrn_rep_a.list_entries(limit=1)
+        _pg_restart()
+        s1_first = _start(jrn_rep_a, "act_v171_hot_restart_01")
+        assert s1_first == "STARTED" or s1_first.startswith("FAILED_CLOSED:"), s1_first
+        s1_attempts = _recover(jrn_rep_a)
+        s1_rows = _count("SELECT COUNT(*) FROM abb_execution_journal WHERE action_id = %s", ("act_v171_hot_restart_01",))
+        assert s1_rows == (1 if s1_first == "STARTED" else 0), (s1_first, s1_rows)
+        # no automatic retry occurred inside the pool/journal: an explicit new call is required
+        s1_second = _start(jrn_rep_a, "act_v171_hot_restart_02")
+        assert s1_second == "STARTED", s1_second
+
+        # S2: active transaction interrupted by restart => uncommitted work is never persisted
+        with psycopg.connect(dst_dsn, autocommit=True) as c3, c3.cursor() as cu3:
+            cu3.execute("CREATE TABLE IF NOT EXISTS abb_ci_tx_probe (id INT PRIMARY KEY, note TEXT)")
+            cu3.execute("INSERT INTO abb_ci_tx_probe VALUES (1, 'committed_before_restart') ON CONFLICT DO NOTHING")
+        s2_outcome = "NOT_INTERRUPTED"
+        try:
+            with pool_rep_a.connection() as conn_tx:
+                with conn_tx.cursor() as cur_tx:
+                    cur_tx.execute("INSERT INTO abb_ci_tx_probe VALUES (2, 'uncommitted')")
+                _pg_restart()
+                conn_tx.commit()
+        except Exception as exc:
+            s2_outcome = type(exc).__name__
+        assert s2_outcome != "NOT_INTERRUPTED", "active transaction unexpectedly survived restart"
+        s2_attempts = _recover(jrn_rep_a)
+        assert _count("SELECT COUNT(*) FROM abb_ci_tx_probe WHERE id = 2") == 0
+        assert _count("SELECT COUNT(*) FROM abb_ci_tx_probe WHERE id = 1") == 1
+
+        # S3: transactional outbox recovery after restart: exactly-once delivery across worker restart
+        pending_before = [e.outbox_id for e in jrn_rep_b.list_outbox_events(undispatched_only=True, limit=500)]
+        assert pending_before, "expected undispatched outbox events"
+        delivered_1: list[str] = []
+        HardenedTransactionalOutboxWorker(journal_manager=jrn_rep_b).process_pending(lambda ev: delivered_1.append(ev.outbox_id))
+        delivered_2: list[str] = []
+        HardenedTransactionalOutboxWorker(journal_manager=jrn_rep_b).process_pending(lambda ev: delivered_2.append(ev.outbox_id))  # fresh worker
+        assert len(delivered_1) == len(set(delivered_1)) and set(delivered_1) == set(pending_before)
+        assert delivered_2 == [], f"outbox events re-delivered after restart: {delivered_2}"
+
+        # S4: duplicate action id race across replicas after all restarts
+        with ThreadPoolExecutor(max_workers=2) as ex:
+            s4 = sorted(f.result() for f in [ex.submit(_start, jrn_rep_a, "act_v171_post_restart_race"), ex.submit(_start, jrn_rep_b, "act_v171_post_restart_race")])
+        assert s4 == ["CONFLICT_BLOCKED", "STARTED"], s4
+        assert _count("SELECT COUNT(*) FROM abb_execution_journal WHERE action_id = %s", ("act_v171_post_restart_race",)) == 1
+
+        # S5: interrupted in-flight (S1/S4 STARTED rows) reconcile to OUTCOME_UNKNOWN with zero auto-retries
+        recon2 = jrn_rep_b.reconcile_interrupted_executions(recover_all_in_flight_on_startup=True)
+        assert recon2.interrupted_executions_marked_unknown >= 1 and recon2.auto_retried_destructive_actions == 0
+        v171_failover = {
+            "status": "PASS",
+            "liveness_mode": "adaptive",
+            "s1_hot_connection_rapid_restart_first_call": s1_first,
+            "s1_recovery_attempts": s1_attempts,
+            "s1_rows_for_failed_action": s1_rows,
+            "s2_active_transaction_interrupted_by": s2_outcome,
+            "s2_recovery_attempts": s2_attempts,
+            "s2_uncommitted_rows_persisted": 0,
+            "s3_outbox_delivered_once": len(delivered_1),
+            "s3_redelivered_after_worker_restart": len(delivered_2),
+            "s4_post_restart_duplicate_race": s4,
+            "s5_reconciled_to_outcome_unknown": recon2.interrupted_executions_marked_unknown,
+            "s5_auto_retried_destructive_actions": recon2.auto_retried_destructive_actions,
+            "pool_a_metrics": {k: v for k, v in pool_rep_a.get_metrics().items() if k.startswith("liveness") or k.startswith("connection_loss") or k == "health_check_failures"},
+            "multi_node_database_ha_claimed": False,
+        }
 
         pool_rep_a.close()
         pool_rep_b.close()
@@ -570,7 +682,7 @@ def main() -> int:
             shared_pool.close()
 
         report: dict[str, Any] = {
-            "validation_version": "1.7.0",
+            "validation_version": "1.7.1",
             "ci_run_id": run_id,
             "batch14_actual_database_backup_restore": {
                 "status": "PASS",
@@ -600,6 +712,7 @@ def main() -> int:
                     "Validated stateless multi-replica reconnection and controlled single-primary PostgreSQL restart recovery; multi-node streaming standby promotion and Neo4j Enterprise causal clustering are NOT claimed."
                 ],
             },
+            "v171_failover_and_crash_consistency_regression": v171_failover,
             "batch16_historical_migration_and_upgrade": {
                 "status": "PASS",
                 "historical_v100_seed_preserved": True,
