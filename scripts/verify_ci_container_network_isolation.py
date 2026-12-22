@@ -195,11 +195,13 @@ def main() -> int:
             unlabeled_rejected = exc.code == "unverified_container_ownership"
         assert unlabeled_rejected, "Unlabeled container must be rejected"
 
-        # BATCH 9: Real container pause/resume + independent heartbeat & control verification
+        # BATCH 9 & v1.6.0 BATCH 27: Real container pause/resume + measured infrastructure latency
+        t_pause_0 = time.perf_counter_ns()
         ack_pause = iso.pause_workload(
             workload_id="wl_target", tenant_id="tenant_alpha",
             caller_id="op:containment", caller_role="CONTAINMENT_OPERATOR",
         )
+        container_pause_confirm_ms = round((time.perf_counter_ns() - t_pause_0) / 1_000_000.0, 4)
         assert ack_pause.status == "CONFIRMED_DISPOSABLE_CONTAINER_ISOLATION"
         assert not iso.is_task_admitted(workload_id="wl_target", tenant_id="tenant_alpha")
         assert iso.is_task_admitted(workload_id="wl_control", tenant_id="tenant_alpha")
@@ -208,15 +210,17 @@ def main() -> int:
         ctrl_hb_2 = int(_run(["docker", "exec", c_control, "cat", "/tmp/heartbeat.txt"]).stdout.strip())
         assert ctrl_hb_2 > ctrl_hb_1, "Control workload should remain unaffected while target is paused"
 
+        t_res_0 = time.perf_counter_ns()
         ack_resume = iso.resume_workload(
             workload_id="wl_target", tenant_id="tenant_alpha",
             caller_id="op:containment", caller_role="CONTAINMENT_OPERATOR",
         )
+        container_resume_confirm_ms = round((time.perf_counter_ns() - t_res_0) / 1_000_000.0, 4)
         assert ack_resume.status == "CONFIRMED_RECOVERY"
         assert iso.is_task_admitted(workload_id="wl_target", tenant_id="tenant_alpha")
         results["checks"]["batch9_container_isolation"] = "PASS"
 
-        # BATCH 11: Real disposable network connectivity & quarantine/recovery acceptance
+        # BATCH 11 & v1.6.0 BATCH 27: Real disposable network connectivity & measured quarantine/recovery latency
         net_mgr.set_egress_policy(
             tenant_id="tenant_alpha", workload_id="wl_target",
             allowed_destinations=[f"{c_approved}:8080"],
@@ -229,12 +233,14 @@ def main() -> int:
         c_denied_net, _ = _probe_http(c_target, f"http://{c_unauth}:8080/")
         assert c_denied_net == 0, f"Unauthorized destination must be unreachable, got {c_denied_net}"
 
+        t_netq_0 = time.perf_counter_ns()
         q_ev = net_mgr.quarantine_workload_egress(
             tenant_id="tenant_alpha", workload_id="wl_target",
             caller_id="op:containment", caller_role="CONTAINMENT_OPERATOR",
         )
         assert q_ev["confirmed"] is True
         c_after_q, _ = _probe_http(c_target, f"http://{c_approved}:8080/")
+        network_quarantine_confirm_ms = round((time.perf_counter_ns() - t_netq_0) / 1_000_000.0, 4)
         assert c_after_q == 0, f"Quarantined workload must lose egress to approved destination, got {c_after_q}"
 
         # Unrelated control workload MUST still reach approved destination
@@ -248,14 +254,23 @@ def main() -> int:
         assert c_after_restart == 0, "Network quarantine must persist across workload restart"
 
         # Authorized recovery restores connectivity
+        t_netr_0 = time.perf_counter_ns()
         r_ev = net_mgr.restore_workload_egress(
             tenant_id="tenant_alpha", workload_id="wl_target",
             caller_id="op:containment", caller_role="CONTAINMENT_OPERATOR",
         )
         assert r_ev["confirmed"] is True
         c_restored, _ = _probe_http(c_target, f"http://{c_approved}:8080/")
+        network_recovery_confirm_ms = round((time.perf_counter_ns() - t_netr_0) / 1_000_000.0, 4)
         assert c_restored == 200, f"Restored workload should reach approved destination, got {c_restored}"
         results["checks"]["batch11_network_containment"] = "PASS"
+        results["actual_infrastructure_latency_ms"] = {
+            "dispatch_to_container_state_confirmation_ms": container_pause_confirm_ms,
+            "container_recovery_confirmation_ms": container_resume_confirm_ms,
+            "dispatch_to_network_connectivity_confirmation_ms": network_quarantine_confirm_ms,
+            "network_recovery_to_verified_availability_ms": network_recovery_confirm_ms,
+            "disclosure": "Measured against real Linux Docker containers/networks on CI runner; separated from sub-ms in-memory planning.",
+        }
 
         # BATCH 12: Gateway Bypass Prevention (direct access rejected; gateway-signed accepted; cross-tenant/spoof rejected)
         direct_code, _ = _probe_http(c_target, f"http://{c_backend}:8090/")

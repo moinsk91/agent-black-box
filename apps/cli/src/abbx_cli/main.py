@@ -1052,6 +1052,45 @@ def _register_v150_swarm_cli_commands() -> None:
 _register_v150_swarm_cli_commands()
 
 
+def _register_v160_ops_cli_commands() -> None:
+    ops_specs = [
+        ("ops-db-health", "database-health", "Database Health"),
+        ("ops-pool-saturation", "pool-saturation", "Pool Saturation"),
+        ("ops-outbox-status", "outbox-status", "Outbox & Queue Status"),
+        ("ops-replica-health", "replica-health", "Replica Health"),
+        ("ops-auth-consistency", "authorization-consistency", "Authorization Consistency"),
+        ("ops-unknown-outcomes", "unknown-outcomes", "Unknown Execution Outcomes"),
+        ("ops-evidence-integrity", "evidence-integrity", "Evidence Integrity"),
+        ("ops-backup-status", "backup-verification", "Backup Verification"),
+        ("ops-recovery-status", "recovery-status", "Operational Recovery Status"),
+        ("ops-perf-metrics", "performance-metrics", "Operational Performance Metrics"),
+    ]
+    for cmd_name, endpoint_suffix, panel_title in ops_specs:
+        def _make_ops_cmd(ep: str = endpoint_suffix, ttl: str = panel_title) -> object:
+            def _cmd(
+                ctx: typer.Context,
+                tenant_id: str | None = typer.Option(None, "--tenant-id", help="Optional tenant scope."),
+            ) -> None:
+                st = _state(ctx)
+
+                def _run() -> None:
+                    client, _cfg, _auth = st.make_client()
+                    with client:
+                        execute_defense_v140_panel(
+                            st.out, client.get_ops_defense_endpoint(ep, tenant_id=tenant_id), title=ttl
+                        )
+
+                _guard(st, _run)
+
+            _cmd.__doc__ = f"Inspect {ttl} (read-only v1.6.0 Operator API)."
+            return _cmd
+
+        defense_app.command(cmd_name)(_make_ops_cmd())
+
+
+_register_v160_ops_cli_commands()
+
+
 @approvals_app.command("list")
 def cmd_approvals_list(
     ctx: typer.Context,

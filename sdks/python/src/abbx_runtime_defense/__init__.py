@@ -30,8 +30,23 @@ from .exceptions import (
     PolicyBlockedError,
 )
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 SWARM_CONTRACT_VERSION = "1.5.0"
+SUPPORTED_CONTRACT_VERSIONS: tuple[str, ...] = ("1.3", "1.4.0", "1.5.0", "1.6.0")
+
+
+def negotiate_contract_version(requested: str) -> str:
+    """Negotiate a supported ABBX runtime defense contract version (v0.4.0 Batch 31)."""
+    if requested in SUPPORTED_CONTRACT_VERSIONS:
+        return requested
+    raise ContractValidationError(f"Unsupported contract version '{requested}'. Supported: {SUPPORTED_CONTRACT_VERSIONS}")
+
+
+def is_safe_to_auto_retry(*, is_destructive: bool, outcome_unknown: bool, attempt: int, max_attempts: int = 3) -> bool:
+    """Prevent automatic unsafe retries of ambiguous or destructive mutations (Batch 31)."""
+    if is_destructive or outcome_unknown:
+        return False
+    return attempt < max_attempts
 
 
 def build_swarm_contract_reference(

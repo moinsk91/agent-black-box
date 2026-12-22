@@ -1,6 +1,6 @@
 {
   "name": "@abbxai/runtime-defense",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Cooperative MCP runtime security, shadow policy evaluation, and synthetic enforcement SDK for Agent Black Box (ABBX AI).",
   "license": "Apache-2.0",
   "author": "Syntral Technologies LLC (ABBX AI)",

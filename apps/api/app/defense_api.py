@@ -1424,3 +1424,119 @@ def get_operator_swarm_machine_speed_metrics(
             "recovery_verification",
         ],
     }
+
+
+# ---------------------------------------------------------------------------
+# ABBX AI v1.6.0 — Read-Only Operational Visibility & Degraded-State APIs (Batch 30)
+# ---------------------------------------------------------------------------
+
+def _v160_ops_meta(tenant_id: str | None) -> dict[str, Any]:
+    from packages.runtime_defense import ProductionEnforcementLockGuard
+
+    posture = ProductionEnforcementLockGuard.validate_startup_posture()
+    return {
+        "api_version": "1.6.0",
+        "tenant_id": (tenant_id or os.getenv("ABB_TENANT_ID", "tenant_dev")).strip(),
+        "read_only": True,
+        "startup_posture": posture,
+    }
+
+
+@operator_defense_router.get("/defense/ops/database-health")
+def get_operator_ops_database_health(
+    tenant_id: str | None = Query(default=None),
+    _principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+    coordinator: RuntimeDefenseCoordinator = Depends(get_defense_coordinator),
+) -> dict[str, Any]:
+    pool = getattr(coordinator.store, "_pool", None)
+    return {
+        **_v160_ops_meta(tenant_id),
+        "storage_class": coordinator.store.__class__.__name__,
+        "pooled": pool is not None,
+        "status": ("healthy_pooled" if (pool is not None and not pool.is_closed) else "in_memory_or_unpooled"),
+        "database_ha_claimed_from_app_replicas": False,
+    }
+
+
+@operator_defense_router.get("/defense/ops/pool-saturation")
+def get_operator_ops_pool_saturation(
+    tenant_id: str | None = Query(default=None),
+    _principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+    coordinator: RuntimeDefenseCoordinator = Depends(get_defense_coordinator),
+) -> dict[str, Any]:
+    pool = getattr(coordinator.store, "_pool", None)
+    return {**_v160_ops_meta(tenant_id), "pool_metrics": pool.get_metrics() if pool else None}
+
+
+@operator_defense_router.get("/defense/ops/outbox-status")
+def get_operator_ops_outbox_status(
+    tenant_id: str | None = Query(default=None),
+    _principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+    journal: Any = Depends(get_execution_journal),
+) -> dict[str, Any]:
+    undisp = journal.list_outbox_events(undispatched_only=True, limit=500)
+    return {**_v160_ops_meta(tenant_id), "undispatched_count": len(undisp), "silent_drop_permitted": False}
+
+
+@operator_defense_router.get("/defense/ops/replica-health")
+def get_operator_ops_replica_health(
+    tenant_id: str | None = Query(default=None),
+    _principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+) -> dict[str, Any]:
+    return {**_v160_ops_meta(tenant_id), "stateless_replica_ready": True, "shared_state_required": "PostgreSQL 16"}
+
+
+@operator_defense_router.get("/defense/ops/authorization-consistency")
+def get_operator_ops_auth_consistency(
+    tenant_id: str | None = Query(default=None),
+    _principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+    coordinator: RuntimeDefenseCoordinator = Depends(get_defense_coordinator),
+) -> dict[str, Any]:
+    cache = getattr(coordinator.store, "_cache", None)
+    return {
+        **_v160_ops_meta(tenant_id),
+        "cache_generation": getattr(cache, "generation", None),
+        "linearization_point": "atomic_lease_consumption_and_journal_start_tx",
+    }
+
+
+@operator_defense_router.get("/defense/ops/unknown-outcomes")
+def get_operator_ops_unknown_outcomes(
+    tenant_id: str | None = Query(default=None),
+    _principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+    journal: Any = Depends(get_execution_journal),
+) -> dict[str, Any]:
+    items = [e.model_dump(mode="json") for e in journal.list_unknown_outcomes(limit=100)]
+    return {**_v160_ops_meta(tenant_id), "count": len(items), "items": items, "auto_retry_destructive": False}
+
+
+@operator_defense_router.get("/defense/ops/evidence-integrity")
+def get_operator_ops_evidence_integrity(
+    tenant_id: str | None = Query(default=None),
+    _principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+) -> dict[str, Any]:
+    return {**_v160_ops_meta(tenant_id), "signed_checkpoints_supported": True, "legal_chain_of_custody_claimed": False}
+
+
+@operator_defense_router.get("/defense/ops/backup-verification")
+def get_operator_ops_backup_verification(
+    tenant_id: str | None = Query(default=None),
+    _principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+) -> dict[str, Any]:
+    return {**_v160_ops_meta(tenant_id), "last_verified_backup": None, "status": "NO_BACKUP_RECORDED_IN_CURRENT_PROCESS"}
+
+
+@operator_defense_router.get("/defense/ops/recovery-status")
+def get_operator_ops_recovery_status(
+    tenant_id: str | None = Query(default=None),
+    _principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+) -> dict[str, Any]:
+    return {**_v160_ops_meta(tenant_id), "revoked_credentials_auto_restored": False, "destructive_actions_replayed": False}
+
+
+@operator_defense_router.get("/defense/ops/performance-metrics")
+def get_operator_ops_performance_metrics(
+    tenant_id: str | None = Query(default=None),
+    _principal: OperatorPrincipal = Depends(require_operator_scope("defense:read")),
+) -> dict[str, Any]:
+    return {**_v160_ops_meta(tenant_id), "atomic_two_phase_batching_enabled": True, "external_telemetry_export_enabled": False}

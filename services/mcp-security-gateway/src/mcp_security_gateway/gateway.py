@@ -35,6 +35,7 @@ from packages.runtime_defense import (
     DelegationHop,
     ExecutionJournalConflictError,
     ExecutionJournalManager,
+    ExecutionState,
     InputTrustClassification,
     LeaseConsumptionConflictError,
     OperatingMode,
@@ -311,7 +312,10 @@ class GenericMcpSecurityGateway:
         journal: ExecutionJournalManager,
         identity_provider: AgentIdentityProvider | None = None,
         isolation_adapter: SyntheticWorkerRuntimeIsolationAdapter | None = None,
-        gateway_id: str = "abbx-mcp-security-gateway-v1.3",
+        durable_swarm_store: Any | None = None,
+        use_v160_atomic_batching: bool = True,
+        tenant_id: str = "tenant_dev",
+        gateway_id: str = "abbx-mcp-security-gateway-v1.6",
     ) -> None:
         self._upstream = upstream
         self._coordinator = coordinator
@@ -319,6 +323,9 @@ class GenericMcpSecurityGateway:
         self._journal = journal
         self._idp = identity_provider
         self._isolation = isolation_adapter
+        self._durable_swarm = durable_swarm_store
+        self._use_v160_atomic = bool(use_v160_atomic_batching)
+        self._tenant_id = tenant_id
         self._gateway_id = gateway_id
         self._sessions_lock = RLock()
         self._sessions: dict[str, dict[str, Any]] = {}
@@ -552,6 +559,25 @@ class GenericMcpSecurityGateway:
                 now_ts=now_ts,
             )
 
+        # v1.6.0 Batch 11: Durable shared swarm containment admission check across gateway replicas
+        if self._durable_swarm is not None and mode != OperatingMode.SHADOW:
+            adm_ok, adm_reason, _rest_id = self._durable_swarm.check_gateway_admission(
+                gateway_id=self._gateway_id,
+                tenant_id=self._tenant_id,
+                agent_id=agent_binding.agent_instance_id,
+                tool_id=tool_name,
+                has_delegation_lineage=bool(caller_context.delegation_lineage),
+            )
+            if not adm_ok:
+                return self._handle_pre_eval_security_rejection(
+                    tool_name=tool_name,
+                    arguments=arguments,
+                    caller_context=caller_context,
+                    reason_codes=(adm_reason,),
+                    mode=mode,
+                    now_ts=now_ts,
+                )
+
         # Load active policy version for tool binding verification
         try:
             active_bundle, active_policy_sha = self._coordinator.load_active_policy_bundle()
@@ -647,6 +673,20 @@ class GenericMcpSecurityGateway:
         )
 
         is_destructive = t_rec.classification != SensitiveToolTier.READ_ONLY
+        if self._use_v160_atomic:
+            return self._execute_v160_atomic_fast_path(
+                envelope=envelope,
+                trusted_caller=trusted_caller,
+                agent_binding=agent_binding,
+                t_rec=t_rec,
+                tool_name=tool_name,
+                arguments=arguments,
+                resource_id=resource_id,
+                is_destructive=is_destructive,
+                caller_context=caller_context,
+                mode=mode,
+                now_ts=now_ts,
+            )
         try:
             jrn = self._journal.create_received_entry(
                 action_id=envelope.action_id,
@@ -858,6 +898,305 @@ class GenericMcpSecurityGateway:
                 f"Upstream tool error: {exc}",
                 decision_id=dec.decision_id,
                 journal_id=jrn.journal_id,
+            )
+
+    def _execute_v160_atomic_fast_path(
+        self,
+        *,
+        envelope: PreExecutionActionEnvelope,
+        trusted_caller: Any,
+        agent_binding: AgentIdentityBinding,
+        t_rec: Any,
+        tool_name: str,
+        arguments: dict[str, Any],
+        resource_id: str,
+        is_destructive: bool,
+        caller_context: McpCallerSecurityContext,
+        mode: OperatingMode,
+        now_ts: datetime,
+    ) -> dict[str, Any]:
+        """v1.6.0 2-phase atomic pre-dispatch + post-dispatch execution path (Batches 4, 5, 15).
+
+        Never holds a DB transaction open during upstream tool execution.
+        Guarantees SHADOW mode noninterference even if coordinator/DB/journal raises.
+        """
+        fingerprint = envelope.canonical_payload_fingerprint()
+        if mode == OperatingMode.SHADOW:
+            dec_id: str | None = None
+            started_jrn = None
+            try:
+                eval_res = self._coordinator.evaluate_pre_execution(
+                    envelope=envelope,
+                    trusted_caller=trusted_caller,
+                    mode_override=mode,
+                    approval_id=caller_context.approval_id,
+                    now_utc=now_ts,
+                )
+                dec = eval_res.decision_record
+                dec_id = dec.decision_id
+                if not dec.is_duplicate_replay:
+                    started_jrn = self._journal.create_started_with_optional_lease_tx(
+                        action_id=envelope.action_id,
+                        action_fingerprint_sha256=fingerprint,
+                        run_id=envelope.run_id,
+                        session_id=envelope.session_id,
+                        agent_instance_id=agent_binding.agent_instance_id,
+                        server_id=self._upstream.server_id,
+                        tool_id=tool_name,
+                        operation=t_rec.operation,
+                        resource_id=resource_id,
+                        is_destructive=is_destructive,
+                        decision_id=dec.decision_id,
+                        now_utc=now_ts,
+                    )
+            except Exception:
+                # Batch 15: SHADOW mode never interferes with downstream execution on defense subsystem failure
+                started_jrn = None
+
+            try:
+                meta = {"downstream_idempotency_key": started_jrn.downstream_idempotency_key} if started_jrn else None
+                out = self._upstream.call_tool(tool_name, arguments, meta=meta)
+                is_err = bool(out.get("isError"))
+                if started_jrn is not None and dec_id is not None:
+                    try:
+                        self._journal.finalize_execution_and_decision_tx(
+                            journal_id=started_jrn.journal_id,
+                            target_state=ExecutionState.EXECUTION_CONFIRMED,
+                            summary="SHADOW_DOWNSTREAM_ERROR" if is_err else "SHADOW_DOWNSTREAM_OK",
+                            decision_id=dec_id,
+                            actual_execution_outcome="SHADOW_TOOL_ERROR" if is_err else "SHADOW_TOOL_EXECUTED",
+                            backend_mutated=(not is_err) and is_destructive,
+                            coordinator=self._coordinator,
+                        )
+                    except Exception:
+                        pass
+                return out
+            except UpstreamMcpTimeoutOrCrashError as exc:
+                if started_jrn is not None and dec_id is not None:
+                    try:
+                        self._journal.finalize_execution_and_decision_tx(
+                            journal_id=started_jrn.journal_id,
+                            target_state=ExecutionState.OUTCOME_UNKNOWN,
+                            summary=str(exc),
+                            decision_id=dec_id,
+                            actual_execution_outcome="OUTCOME_UNKNOWN_UPSTREAM_TIMEOUT",
+                            backend_mutated=False,
+                            coordinator=self._coordinator,
+                        )
+                    except Exception:
+                        pass
+                return self._mcp_tool_error_result(
+                    "ABBX_UPSTREAM_OUTCOME_UNKNOWN",
+                    str(exc),
+                    journal_id=(started_jrn.journal_id if started_jrn else "shadow_degraded"),
+                )
+
+        # SYNTHETIC APPROVAL / ENFORCE MODES
+        eval_res = self._coordinator.evaluate_pre_execution(
+            envelope=envelope,
+            trusted_caller=trusted_caller,
+            mode_override=mode,
+            approval_id=caller_context.approval_id,
+            now_utc=now_ts,
+        )
+        dec = eval_res.decision_record
+
+        if dec.is_duplicate_replay and "REUSED_ACTION_IDENTIFIER_REPLAY" in dec.reason_codes:
+            return self._mcp_tool_error_result(
+                "ABBX_REPLAY_BLOCKED",
+                f"Duplicate or replayed action_id '{envelope.action_id}' rejected prior to execution.",
+                decision_id=dec.decision_id,
+                reason_codes=list(dec.reason_codes),
+            )
+
+        if not eval_res.execution_permitted:
+            if dec.decision == "REQUIRE_APPROVAL" and eval_res.approval_request is not None:
+                jrn = self._journal.create_terminal_pre_dispatch_tx(
+                    action_id=envelope.action_id,
+                    action_fingerprint_sha256=fingerprint,
+                    run_id=envelope.run_id,
+                    session_id=envelope.session_id,
+                    agent_instance_id=agent_binding.agent_instance_id,
+                    server_id=self._upstream.server_id,
+                    tool_id=tool_name,
+                    operation=t_rec.operation,
+                    resource_id=resource_id,
+                    is_destructive=is_destructive,
+                    decision_id=dec.decision_id,
+                    target_state=ExecutionState.AWAITING_APPROVAL,
+                    summary="HELD_FOR_HUMAN_APPROVAL",
+                    approval_id=eval_res.approval_request.approval_id,
+                    now_utc=now_ts,
+                )
+                return self._mcp_tool_error_result(
+                    "ABBX_APPROVAL_REQUIRED",
+                    f"Action held for OIDC human approval ({eval_res.approval_request.approval_id}).",
+                    decision_id=dec.decision_id,
+                    approval_id=eval_res.approval_request.approval_id,
+                    action_fingerprint_sha256=dec.action_fingerprint_sha256,
+                    reason_codes=list(dec.reason_codes),
+                    journal_id=jrn.journal_id,
+                )
+
+            jrn_den: Any = None
+            if not dec.is_duplicate_replay:
+                try:
+                    jrn_den = self._journal.create_terminal_pre_dispatch_tx(
+                        action_id=envelope.action_id,
+                        action_fingerprint_sha256=fingerprint,
+                        run_id=envelope.run_id,
+                        session_id=envelope.session_id,
+                        agent_instance_id=agent_binding.agent_instance_id,
+                        server_id=self._upstream.server_id,
+                        tool_id=tool_name,
+                        operation=t_rec.operation,
+                        resource_id=resource_id,
+                        is_destructive=is_destructive,
+                        decision_id=dec.decision_id,
+                        target_state=ExecutionState.DENIED,
+                        summary=",".join(dec.reason_codes) or "BLOCKED_BY_RUNTIME_POLICY",
+                        now_utc=now_ts,
+                    )
+                except ExecutionJournalConflictError:
+                    pass
+            return self._mcp_tool_error_result(
+                "ABBX_POLICY_BLOCKED",
+                f"Protected MCP tool '{tool_name}' blocked prior to execution.",
+                decision_id=dec.decision_id,
+                action_fingerprint_sha256=dec.action_fingerprint_sha256,
+                reason_codes=list(dec.reason_codes),
+                journal_id=(jrn_den.journal_id if jrn_den else "replay_denied"),
+            )
+
+        if eval_res.lease_record is None or eval_res.lease_raw_token is None:
+            if not (dec.engine_degraded and t_rec.classification == SensitiveToolTier.READ_ONLY):
+                jrn_no_lease = self._journal.create_terminal_pre_dispatch_tx(
+                    action_id=envelope.action_id,
+                    action_fingerprint_sha256=fingerprint,
+                    run_id=envelope.run_id,
+                    session_id=envelope.session_id,
+                    agent_instance_id=agent_binding.agent_instance_id,
+                    server_id=self._upstream.server_id,
+                    tool_id=tool_name,
+                    operation=t_rec.operation,
+                    resource_id=resource_id,
+                    is_destructive=is_destructive,
+                    decision_id=dec.decision_id,
+                    target_state=ExecutionState.DENIED,
+                    summary="MISSING_EXECUTION_LEASE_FAIL_CLOSED",
+                    now_utc=now_ts,
+                )
+                return self._mcp_tool_error_result(
+                    "ABBX_LEASE_BOUNDARY_DENIED",
+                    "Mutating action missing single-use execution lease; failed closed.",
+                    decision_id=dec.decision_id,
+                    journal_id=jrn_no_lease.journal_id,
+                )
+            started_jrn = self._journal.create_started_with_optional_lease_tx(
+                action_id=envelope.action_id,
+                action_fingerprint_sha256=fingerprint,
+                run_id=envelope.run_id,
+                session_id=envelope.session_id,
+                agent_instance_id=agent_binding.agent_instance_id,
+                server_id=self._upstream.server_id,
+                tool_id=tool_name,
+                operation=t_rec.operation,
+                resource_id=resource_id,
+                is_destructive=is_destructive,
+                decision_id=dec.decision_id,
+                now_utc=now_ts,
+            )
+        else:
+            import hashlib as _hl
+            tok_sha = _hl.sha256(eval_res.lease_raw_token.encode("utf-8")).hexdigest()
+            try:
+                started_jrn = self._journal.create_started_with_optional_lease_tx(
+                    action_id=envelope.action_id,
+                    action_fingerprint_sha256=fingerprint,
+                    run_id=envelope.run_id,
+                    session_id=envelope.session_id,
+                    agent_instance_id=agent_binding.agent_instance_id,
+                    server_id=self._upstream.server_id,
+                    tool_id=tool_name,
+                    operation=t_rec.operation,
+                    resource_id=resource_id,
+                    is_destructive=is_destructive,
+                    decision_id=dec.decision_id,
+                    lease_id=eval_res.lease_record.lease_id,
+                    approval_id=dec.approval_id,
+                    lease_expected_token_sha256=tok_sha,
+                    lease_expected_policy_version=envelope.policy_version,
+                    coordinator=self._coordinator,
+                    envelope=envelope,
+                    trusted_caller=trusted_caller,
+                    lease_raw_token=eval_res.lease_raw_token,
+                    now_utc=now_ts,
+                )
+            except (LeaseConsumptionConflictError, ExecutionJournalConflictError, Exception) as exc:
+                self._coordinator.record_execution_outcome(
+                    decision_id=dec.decision_id,
+                    actual_execution_outcome="BLOCKED_AT_LEASE_BOUNDARY",
+                    backend_mutated=False,
+                )
+                return self._mcp_tool_error_result(
+                    "ABBX_LEASE_BOUNDARY_DENIED",
+                    str(exc),
+                    decision_id=dec.decision_id,
+                )
+
+        # External upstream call executes with ZERO database transaction open!
+        try:
+            upstream_out = self._upstream.call_tool(
+                tool_name,
+                arguments,
+                meta={
+                    "downstream_idempotency_key": started_jrn.downstream_idempotency_key,
+                    "abbx_decision_id": dec.decision_id,
+                    "abbx_journal_id": started_jrn.journal_id,
+                },
+            )
+            is_err = bool(upstream_out.get("isError"))
+            self._journal.finalize_execution_and_decision_tx(
+                journal_id=started_jrn.journal_id,
+                target_state=(ExecutionState.EXECUTION_FAILED if is_err else ExecutionState.EXECUTION_CONFIRMED),
+                summary=("UPSTREAM_TOOL_RETURNED_IS_ERROR" if is_err else "UPSTREAM_EXECUTION_CONFIRMED"),
+                decision_id=dec.decision_id,
+                actual_execution_outcome=("UPSTREAM_TOOL_ERROR" if is_err else "UPSTREAM_TOOL_CONFIRMED"),
+                backend_mutated=(not is_err) and is_destructive,
+                coordinator=self._coordinator,
+            )
+            return upstream_out
+        except UpstreamMcpTimeoutOrCrashError as exc:
+            self._journal.finalize_execution_and_decision_tx(
+                journal_id=started_jrn.journal_id,
+                target_state=ExecutionState.OUTCOME_UNKNOWN,
+                summary=str(exc),
+                decision_id=dec.decision_id,
+                actual_execution_outcome="OUTCOME_UNKNOWN_NO_AUTO_RETRY",
+                backend_mutated=False,
+                coordinator=self._coordinator,
+            )
+            return self._mcp_tool_error_result(
+                "ABBX_EXECUTION_OUTCOME_UNKNOWN",
+                "Upstream execution interrupted after lease consumption; marked OUTCOME_UNKNOWN without automatic retry.",
+                decision_id=dec.decision_id,
+                journal_id=started_jrn.journal_id,
+            )
+        except Exception as exc:
+            self._journal.finalize_execution_and_decision_tx(
+                journal_id=started_jrn.journal_id,
+                target_state=ExecutionState.EXECUTION_FAILED,
+                summary=f"UPSTREAM_ERROR:{exc.__class__.__name__}",
+                decision_id=dec.decision_id,
+                actual_execution_outcome=f"UPSTREAM_FAILED:{exc.__class__.__name__}",
+                backend_mutated=False,
+                coordinator=self._coordinator,
+            )
+            return self._mcp_tool_error_result(
+                "ABBX_UPSTREAM_EXECUTION_FAILED",
+                f"Upstream tool error: {exc}",
+                decision_id=dec.decision_id,
+                journal_id=started_jrn.journal_id,
             )
 
     def _resolve_trusted_identity(

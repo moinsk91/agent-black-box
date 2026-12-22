@@ -243,6 +243,20 @@ from .verified_orchestrator import (
     VerifiedContainmentExecution,
     VerifiedContainmentState,
 )
+from .production_hardening_v160 import (
+    BackupAndDisasterRecoveryManager,
+    BoundedOperationalMetricsCollector,
+    DurableReplayProtector,
+    DurableSwarmContainmentStore,
+    HardenedTransactionalOutboxWorker,
+    MultiGatewayFailoverCluster,
+    ProductionEnforcementLockGuard,
+    ProductionHardeningError,
+    SecretKeyRotationManager,
+    ShadowModeNoninterferenceGuard,
+    SignedEvidenceCheckpointLedger,
+    TenantResourceQuotaBackpressure,
+)
 
 __all__ = [
     "ActionEvidenceProvenance",

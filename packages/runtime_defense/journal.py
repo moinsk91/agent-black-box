@@ -520,6 +520,329 @@ class ExecutionJournalManager:
 
         return self._transition_tx(journal_id, _mutator, ts)
 
+    # --- v1.6.0 Batch 4 & Batch 5 Atomic Combined Pre-Dispatch & Post-Dispatch Transactions ---
+
+    def create_started_with_optional_lease_tx(
+        self,
+        *,
+        action_id: str,
+        action_fingerprint_sha256: str,
+        run_id: str,
+        session_id: str,
+        agent_instance_id: str,
+        server_id: str,
+        tool_id: str,
+        operation: str,
+        resource_id: str,
+        is_destructive: bool,
+        decision_id: str,
+        lease_id: str | None = None,
+        approval_id: str | None = None,
+        lease_expected_token_sha256: str | None = None,
+        lease_expected_policy_version: str | None = None,
+        coordinator: Any | None = None,
+        envelope: Any | None = None,
+        trusted_caller: Any | None = None,
+        lease_raw_token: str | None = None,
+        now_utc: datetime | None = None,
+    ) -> ExecutionJournalRecord:
+        """Atomically consumes the single-use execution lease (if supplied) AND creates the durable
+        EXECUTION_STARTED journal + outbox record in a single PostgreSQL transaction prior to upstream dispatch.
+        """
+        ts = _utc(now_utc)
+        journal_id = _new_id("jrn")
+        ds_key = build_downstream_idempotency_key(action_id, action_fingerprint_sha256)
+        hist = (
+            {"state": ExecutionState.RECEIVED.value, "at_utc": ts.isoformat()},
+            {"state": ExecutionState.AUTHORIZED.value, "at_utc": ts.isoformat()},
+            {"state": ExecutionState.EXECUTION_RESERVED.value, "at_utc": ts.isoformat()},
+            {"state": ExecutionState.EXECUTION_STARTED.value, "attempt": 1, "at_utc": ts.isoformat()},
+        )
+        rec = ExecutionJournalRecord(
+            journal_id=journal_id,
+            action_id=action_id,
+            decision_id=decision_id,
+            approval_id=approval_id,
+            lease_id=lease_id,
+            downstream_idempotency_key=ds_key,
+            action_fingerprint_sha256=action_fingerprint_sha256,
+            run_id=run_id,
+            session_id=session_id,
+            agent_instance_id=agent_instance_id,
+            server_id=server_id,
+            tool_id=tool_id,
+            operation=operation,
+            resource_id=resource_id,
+            state=ExecutionState.EXECUTION_STARTED,
+            is_destructive=is_destructive,
+            auto_retry_permitted=False,
+            attempt_count=1,
+            reservation_expires_at_utc=ts + timedelta(seconds=self._reservation_ttl),
+            started_at_utc=ts,
+            outcome_summary="DOWNSTREAM_EXECUTION_IN_FLIGHT",
+            state_history=hist,
+            created_at_utc=ts,
+            updated_at_utc=ts,
+        )
+        outbox = ExecutionOutboxRecord(
+            outbox_id=_new_id("obx"),
+            journal_id=journal_id,
+            action_id=action_id,
+            event_type="execution.started",
+            payload={"state": rec.state.value, "tool_id": tool_id, "resource_id": resource_id, "downstream_idempotency_key": ds_key},
+            created_at_utc=ts,
+        )
+
+        # Atomic PostgreSQL fast path combining lease FOR UPDATE consumption + journal INSERT + outbox INSERT
+        if (
+            self._pg_pool is not None
+            and lease_id is not None
+            and lease_expected_token_sha256 is not None
+            and lease_expected_policy_version is not None
+        ):
+            import psycopg
+            from .models import LeaseConsumptionConflictError
+
+            try:
+                with self._pg_pool.connection() as conn, conn.transaction(), conn.cursor() as cur:
+                    cur.execute(
+                        "SELECT * FROM abb_defense_execution_leases WHERE lease_id = %s FOR UPDATE",
+                        (lease_id,),
+                    )
+                    lrow = cur.fetchone()
+                    if not lrow:
+                        raise LeaseConsumptionConflictError(f"Execution lease {lease_id!r} not found.")
+                    if (
+                        lrow["agent_instance_id"] != agent_instance_id
+                        or lrow["session_id"] != session_id
+                        or lrow["requested_tool"] != tool_id
+                        or lrow["requested_operation"] != operation
+                        or lrow["resource_id"] != resource_id
+                    ):
+                        raise LeaseConsumptionConflictError("Execution lease binding mismatch.")
+                    if ts >= _utc(lrow["expires_at_utc"]):
+                        raise LeaseConsumptionConflictError("Execution lease has expired.")
+                    if lrow["status"] != "ISSUED":
+                        raise LeaseConsumptionConflictError(f"Execution lease {lease_id!r} is already {lrow['status']}.")
+                    if lrow["lease_token_sha256"] != lease_expected_token_sha256:
+                        raise LeaseConsumptionConflictError("Execution lease token verification failed.")
+                    if lrow["action_fingerprint_sha256"] != action_fingerprint_sha256:
+                        raise LeaseConsumptionConflictError("Execution lease parameter fingerprint mismatch.")
+                    if lrow["policy_version"] != lease_expected_policy_version:
+                        raise LeaseConsumptionConflictError("Execution lease policy version mismatch.")
+
+                    cur.execute(
+                        "UPDATE abb_defense_execution_leases SET status = 'CONSUMED', consumed_at_utc = %s WHERE lease_id = %s",
+                        (ts, lease_id),
+                    )
+                    cur.execute(
+                        """
+                        INSERT INTO abb_execution_journal (
+                            journal_id, action_id, decision_id, approval_id, lease_id,
+                            downstream_idempotency_key, action_fingerprint_sha256,
+                            run_id, session_id, agent_instance_id, server_id, tool_id, operation, resource_id,
+                            state, is_destructive, auto_retry_permitted, attempt_count,
+                            reservation_expires_at_utc, started_at_utc, completed_at_utc,
+                            outcome_summary, reconciliation_status, reconciliation_notes,
+                            state_history_json, created_at_utc, updated_at_utc
+                        ) VALUES (
+                            %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                            %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s, %s
+                        )
+                        """,
+                        (
+                            rec.journal_id, rec.action_id, rec.decision_id, rec.approval_id, rec.lease_id,
+                            rec.downstream_idempotency_key, rec.action_fingerprint_sha256,
+                            rec.run_id, rec.session_id, rec.agent_instance_id, rec.server_id, rec.tool_id, rec.operation, rec.resource_id,
+                            rec.state.value, rec.is_destructive, rec.auto_retry_permitted, rec.attempt_count,
+                            rec.reservation_expires_at_utc, rec.started_at_utc, rec.completed_at_utc,
+                            rec.outcome_summary, rec.reconciliation_status, rec.reconciliation_notes,
+                            json.dumps(list(rec.state_history)), ts, ts,
+                        ),
+                    )
+                    cur.execute(
+                        """
+                        INSERT INTO abb_execution_outbox (
+                            outbox_id, journal_id, action_id, event_type, payload_json, dispatched, created_at_utc
+                        ) VALUES (%s, %s, %s, %s, %s::jsonb, %s, %s)
+                        """,
+                        (outbox.outbox_id, outbox.journal_id, outbox.action_id, outbox.event_type, json.dumps(outbox.payload, sort_keys=True), False, ts),
+                    )
+                return rec
+            except psycopg.errors.UniqueViolation as exc:
+                raise ExecutionJournalConflictError(f"Duplicate journal action_id: {exc}") from exc
+
+        # Fallback for SQLite / InMemory or non-lease SHADOW/degraded paths
+        if lease_id is not None and coordinator is not None and lease_raw_token is not None and envelope is not None:
+            coordinator.verify_and_consume_execution_lease(
+                lease_id=lease_id,
+                lease_raw_token=lease_raw_token,
+                envelope=envelope,
+                trusted_caller=trusted_caller,
+            )
+        self._insert_tx(rec, outbox)
+        return rec
+
+    def create_terminal_pre_dispatch_tx(
+        self,
+        *,
+        action_id: str,
+        action_fingerprint_sha256: str,
+        run_id: str,
+        session_id: str,
+        agent_instance_id: str,
+        server_id: str,
+        tool_id: str,
+        operation: str,
+        resource_id: str,
+        is_destructive: bool,
+        decision_id: str,
+        target_state: ExecutionState,
+        summary: str,
+        approval_id: str | None = None,
+        now_utc: datetime | None = None,
+    ) -> ExecutionJournalRecord:
+        """Creates a single-commit DENIED or AWAITING_APPROVAL journal entry when pre-execution rejects."""
+        ts = _utc(now_utc)
+        journal_id = _new_id("jrn")
+        ds_key = build_downstream_idempotency_key(action_id, action_fingerprint_sha256)
+        hist = (
+            {"state": ExecutionState.RECEIVED.value, "at_utc": ts.isoformat()},
+            {"state": target_state.value, "at_utc": ts.isoformat()},
+        )
+        rec = ExecutionJournalRecord(
+            journal_id=journal_id,
+            action_id=action_id,
+            decision_id=decision_id,
+            approval_id=approval_id,
+            downstream_idempotency_key=ds_key,
+            action_fingerprint_sha256=action_fingerprint_sha256,
+            run_id=run_id,
+            session_id=session_id,
+            agent_instance_id=agent_instance_id,
+            server_id=server_id,
+            tool_id=tool_id,
+            operation=operation,
+            resource_id=resource_id,
+            state=target_state,
+            is_destructive=is_destructive,
+            auto_retry_permitted=False,
+            attempt_count=0,
+            completed_at_utc=(ts if target_state in {ExecutionState.DENIED, ExecutionState.EXECUTION_FAILED} else None),
+            outcome_summary=summary,
+            state_history=hist,
+            created_at_utc=ts,
+            updated_at_utc=ts,
+        )
+        ev_type = "execution.awaiting_approval" if target_state == ExecutionState.AWAITING_APPROVAL else "execution.denied"
+        outbox = ExecutionOutboxRecord(
+            outbox_id=_new_id("obx"),
+            journal_id=journal_id,
+            action_id=action_id,
+            event_type=ev_type,
+            payload={"state": rec.state.value, "outcome_summary": summary},
+            created_at_utc=ts,
+        )
+        self._insert_tx(rec, outbox)
+        return rec
+
+    def finalize_execution_and_decision_tx(
+        self,
+        *,
+        journal_id: str,
+        target_state: ExecutionState,
+        summary: str,
+        decision_id: str,
+        actual_execution_outcome: str,
+        backend_mutated: bool,
+        coordinator: Any,
+        now_utc: datetime | None = None,
+    ) -> ExecutionJournalRecord:
+        """Atomically updates both the execution journal (+ outbox) and defense decision outcome in 1 PG transaction."""
+        ts = _utc(now_utc)
+        store_pool = getattr(getattr(coordinator, "store", None), "_pool", None)
+        if self._pg_pool is not None and store_pool is self._pg_pool:
+            with self._pg_pool.connection() as conn, conn.transaction(), conn.cursor() as cur:
+                cur.execute("SELECT * FROM abb_execution_journal WHERE journal_id = %s FOR UPDATE", (journal_id,))
+                row = cur.fetchone()
+                if not row:
+                    raise ExecutionJournalConflictError(f"Execution journal {journal_id!r} not found.")
+                current = self._pg_row_to_journal(row)
+                self._validate_transition(current.state, target_state)
+                hist = list(current.state_history) + [{"state": target_state.value, "at_utc": ts.isoformat()}]
+                is_unknown = target_state == ExecutionState.OUTCOME_UNKNOWN
+                updated = current.model_copy(
+                    update={
+                        "state": target_state,
+                        "completed_at_utc": (None if is_unknown else ts),
+                        "auto_retry_permitted": False,
+                        "outcome_summary": summary,
+                        "reconciliation_status": ("OPERATOR_INVESTIGATION_REQUIRED" if is_unknown else current.reconciliation_status),
+                        "reconciliation_notes": (
+                            "Ambiguous downstream execution outcome after crash or timeout. Automatic retry is strictly forbidden."
+                            if is_unknown
+                            else current.reconciliation_notes
+                        ),
+                        "state_history": tuple(hist),
+                        "updated_at_utc": ts,
+                    }
+                )
+                cur.execute(
+                    """
+                    UPDATE abb_execution_journal
+                    SET state = %s, auto_retry_permitted = %s, completed_at_utc = %s,
+                        outcome_summary = %s, reconciliation_status = %s, reconciliation_notes = %s,
+                        state_history_json = %s::jsonb, updated_at_utc = %s
+                    WHERE journal_id = %s
+                    """,
+                    (
+                        updated.state.value, updated.auto_retry_permitted, updated.completed_at_utc,
+                        updated.outcome_summary, updated.reconciliation_status, updated.reconciliation_notes,
+                        json.dumps(list(updated.state_history)), ts, journal_id,
+                    ),
+                )
+                ev_map = {
+                    ExecutionState.EXECUTION_CONFIRMED: "execution.confirmed",
+                    ExecutionState.EXECUTION_FAILED: "execution.failed",
+                    ExecutionState.OUTCOME_UNKNOWN: "execution.outcome_unknown",
+                }
+                ev_type = ev_map.get(target_state, "execution.updated")
+                cur.execute(
+                    """
+                    INSERT INTO abb_execution_outbox (
+                        outbox_id, journal_id, action_id, event_type, payload_json, dispatched, created_at_utc
+                    ) VALUES (%s, %s, %s, %s, %s::jsonb, %s, %s)
+                    """,
+                    (
+                        _new_id("obx"), journal_id, updated.action_id, ev_type,
+                        json.dumps({"state": updated.state.value, "outcome_summary": summary}, sort_keys=True),
+                        False, ts,
+                    ),
+                )
+                cur.execute(
+                    """
+                    UPDATE abb_defense_decisions
+                    SET actual_execution_outcome = %s, backend_mutated = %s, updated_at_utc = %s
+                    WHERE decision_id = %s
+                    """,
+                    (actual_execution_outcome, backend_mutated, ts, decision_id),
+                )
+                return updated
+
+        # Fallback for SQLite / InMemory
+        if target_state == ExecutionState.EXECUTION_CONFIRMED:
+            j = self.confirm_execution(journal_id=journal_id, outcome_summary=summary, now_utc=ts)
+        elif target_state == ExecutionState.OUTCOME_UNKNOWN:
+            j = self.mark_outcome_unknown(journal_id=journal_id, reason_summary=summary, now_utc=ts)
+        else:
+            j = self.fail_execution(journal_id=journal_id, failure_summary=summary, now_utc=ts)
+        coordinator.record_execution_outcome(
+            decision_id=decision_id,
+            actual_execution_outcome=actual_execution_outcome,
+            backend_mutated=backend_mutated,
+        )
+        return j
+
     def reconcile_interrupted_executions(
         self,
         *,

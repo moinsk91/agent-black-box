@@ -26,6 +26,7 @@ def test_migration_files_are_ordered_and_versioned():
         "005_runtime_defense_v130.sql",
         "006_distributed_enterprise_v140.sql",
         "007_swarm_containment_v150.sql",
+        "008_production_hardening_v160.sql",
     ]
 
 

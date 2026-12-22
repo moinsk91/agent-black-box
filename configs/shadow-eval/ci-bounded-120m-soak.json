@@ -1,0 +1,9 @@
+{
+  "schedule_name": "v160-bounded-120m-ci-reliability-soak",
+  "configured_duration_seconds": 7200.0,
+  "tick_interval_seconds": 15.0,
+  "batch_size_per_tick": 18,
+  "checkpoint_every_ticks": 16,
+  "description": "Bounded 120-minute (2-hour) synthetic reliability soak on disposable CI runner (simulated_only=True, enforced=False; does not constitute multi-week real-workload validation).",
+  "optional_long_run_template": false
+}
