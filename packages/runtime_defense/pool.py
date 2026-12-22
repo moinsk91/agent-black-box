@@ -188,10 +188,28 @@ class DefenseConnectionPool:
                 threshold = self._config.health_check_idle_threshold_seconds
                 last_used_map = self._conn_last_used
 
+                from psycopg import pq
+
                 def _idle_aware_check(conn: Any) -> None:
                     now_m = time.monotonic()
                     last_m = last_used_map.get(id(conn), 0.0)
-                    if conn.closed or (now_m - last_m) >= threshold:
+                    # Non-blocking libpq socket buffer peek (PQconsumeInput): detects server-initiated
+                    # AdminShutdown / TCP EOF immediately after rapid PostgreSQL restart with zero SQL RTT.
+                    pgconn = getattr(conn, "pgconn", None)
+                    socket_bad = False
+                    if pgconn is not None:
+                        try:
+                            pgconn.consume_input()
+                            if pgconn.status != pq.ConnStatus.OK:
+                                socket_bad = True
+                        except Exception:
+                            socket_bad = True
+                    if (
+                        socket_bad
+                        or conn.closed
+                        or getattr(conn, "broken", False)
+                        or (now_m - last_m) >= threshold
+                    ):
                         psycopg_pool.ConnectionPool.check_connection(conn)
                     last_used_map[id(conn)] = now_m
 
